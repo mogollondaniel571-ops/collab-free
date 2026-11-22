@@ -6,7 +6,7 @@
 	},
 	"id": "daniel.collab-free",
 	"name": "Collab Free",
-	"version": "v1.4.0",
+	"version": "v1.5.0",
 	"developer": "Daniel",
 	"description": "Edita un nivel con hasta 5 amigos en tiempo real, gratis.",
 	"settings": {
@@ -27,6 +27,24 @@
 			"name": "Sincronizar ajustes del nivel",
 			"description": "Colores, canción y demás ajustes del nivel se pasan en tiempo real. Es experimental: si el juego se cierra al cambiar ajustes, desactívalo.",
 			"default": true
+		},
+		"show-hitboxes": {
+			"type": "bool",
+			"name": "Ver hitboxes",
+			"description": "Muestra las hitboxes del juego (objetos y jugador en todos los modos: cubo, nave, bola, ufo, wave, robot, spider, swing y duales) al jugar y al probar en el editor.",
+			"default": false
+		},
+		"hitbox-trail": {
+			"type": "bool",
+			"name": "Rastro de hitboxes",
+			"description": "El jugador deja un rastro de sus últimas hitboxes para calcular saltos frame perfect. Necesita «Ver hitboxes».",
+			"default": true
+		},
+		"noclip": {
+			"type": "bool",
+			"name": "Noclip",
+			"description": "No mueres al chocar. Solo funciona en tus propios niveles del editor (en niveles online no hace nada).",
+			"default": false
 		}
 	}
 }

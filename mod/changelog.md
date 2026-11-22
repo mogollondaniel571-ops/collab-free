@@ -1,3 +1,10 @@
+# v1.5.0
+- La canción del nivel ahora se baja sola si no la tenías: todos escuchan la música y pueden poner los objetos al ritmo.
+- Las invitaciones ya no salen en ventanita: llegan solo al buzón (botón Collab en tu perfil y en el menú principal). El buzón se revisa en el servidor cada 15 segundos, así ya no se pierden.
+- Triggers en tiempo real: mientras tienes abierta la ventana de un trigger, los demás ven los cambios casi al instante (y al cerrarla se mandan de una).
+- Nuevo: ver hitboxes de objetos y jugador en todos los modos (cubo, nave, bola, ufo, wave, robot, spider, swing y duales), con rastro para calcular frame perfects. Se prende en la pausa o en los ajustes del mod.
+- Nuevo: noclip (solo en tus niveles del editor). Se prende en la pausa.
+
 # v1.4.0
 - Chat dentro del editor (botón de mensaje arriba a la derecha), con aviso de mensajes nuevos.
 - Ves con un borde de su color lo que tiene seleccionado cada uno.
