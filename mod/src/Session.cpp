@@ -18,6 +18,10 @@
 #include <Geode/utils/random.hpp>
 #include <Geode/utils/file.hpp>
 #include <chrono>
+#include <Geode/binding/MusicDownloadManager.hpp>
+#include <Geode/binding/SongInfoObject.hpp>
+#include <Geode/binding/SetupTriggerPopup.hpp>
+#include <Geode/binding/EffectGameObject.hpp>
 #include <thread>
 
 using namespace geode::prelude;
@@ -220,12 +224,11 @@ void Session::onHello(matjson::Value const& data, bool reconnect) {
             [&](Invite const& i) { return i.roomId == inv.roomId; });
         if (!known) {
             m_inbox.push_back(inv);
-            m_alertQueue.push_back(inv);
             added++;
         }
     }
     if (added > 0) {
-        notify(fmt::format("Tienes {} invitación(es) Collab guardada(s) en tu perfil", added));
+        notify(fmt::format("Tienes {} invitación(es) Collab en tu buzón (botón Collab de tu perfil)", added));
     }
 
     if (m_active) {
@@ -662,13 +665,8 @@ void Session::onEvent(matjson::Value const& ev) {
         bool known = std::any_of(m_inbox.begin(), m_inbox.end(),
             [&](Invite const& i) { return i.roomId == inv.roomId; });
         if (!known) m_inbox.push_back(inv);
-        // aunque ya estuviera guardada, se vuelve a mostrar la ventanita
-        bool queued = std::any_of(m_alertQueue.begin(), m_alertQueue.end(),
-            [&](Invite const& i) { return i.roomId == inv.roomId; });
-        bool showing = m_alert && m_alert->roomId == inv.roomId;
-        if (!queued && !showing) m_alertQueue.push_back(inv);
-        if (showing) m_alertLeft = ALERT_SECONDS;
-        m_notifiedInvite.clear();
+        // ya no sale ventanita: la invitación va directo al buzón (menos fallos)
+        notify(fmt::format("{} te invitó a Collab. Está en tu buzón (botón Collab de tu perfil).", inv.fromName));
         return;
     }
 
@@ -929,6 +927,48 @@ void Session::scan() {
     }
 }
 
+// Triggers con su ventana abierta (o recién cerrada): se revisan casi cada frame
+// para que los demás vean los cambios mientras mueves los deslizadores.
+void Session::markHotTriggers(SetupTriggerPopup* popup) {
+    if (!popup) return;
+    if (popup->m_gameObject) m_hotObjects.insert(popup->m_gameObject);
+    if (popup->m_gameObjects) {
+        size_t n = 0;
+        for (auto obj : CCArrayExt<GameObject*>(popup->m_gameObjects)) {
+            m_hotObjects.insert(obj);
+            if (++n > 200) break;
+        }
+    }
+    m_hotLeft = 1.5f;
+}
+
+void Session::triggerPopupClosed() {
+    // al cerrar, se revisa ya y se manda sin esperar la vuelta normal
+    m_hotLeft = 0.6f;
+    m_hotTimer = 1.f;
+}
+
+void Session::scanHotTriggers(float dt) {
+    if (m_hotObjects.empty() || m_viewer) return;
+    if (m_hotLeft <= 0.f) {
+        m_hotObjects.clear();
+        return;
+    }
+    m_hotLeft -= dt;
+    m_hotTimer += dt;
+    if (m_hotTimer < 0.06f) return;
+    m_hotTimer = 0.f;
+    for (auto obj : m_hotObjects) {
+        auto it = m_byPtr.find(obj);
+        if (it == m_byPtr.end()) continue;
+        auto str = this->saveString(obj);
+        if (str != it->second.str) {
+            it->second.str = str;
+            this->queueOp('m', it->second.id, &str);
+        }
+    }
+}
+
 void Session::flushOps() {
     if (m_sending || m_outOps.empty() || m_sendRetry >= 0.f) return;
     if (!Net::get().isReady()) return;
@@ -1113,6 +1153,11 @@ void Session::checkSettings(float dt) {
     auto ed = this->editor();
     if (!ed) return;
 
+    m_songCheck += SETTINGS_INTERVAL;
+    if (m_songCheck > 5.f) {
+        m_songCheck = 0.f;
+        this->ensureSongs(ed);
+    }
     if (m_viewer) return;
     auto meta = this->metaString(ed);
     if (!meta.empty() && meta != m_lastMeta) {
@@ -1207,6 +1252,48 @@ void Session::restoreMeta(LevelEditorLayer* ed, std::string const& meta) {
         other->m_sfxIDs = level->m_sfxIDs;
     }
     m_lastMeta = this->metaString(ed);
+    this->ensureSongs(ed);
+}
+
+// Si alguien pone una canción que tú no tienes bajada, el juego se queda callado
+// y no puedes poner los objetos al ritmo. Aquí se bajan solas.
+static std::vector<int> idList(std::string const& str) {
+    std::vector<int> out;
+    std::string cur;
+    for (char c : str + ",") {
+        if (c >= '0' && c <= '9') cur += c;
+        else if (!cur.empty()) {
+            int v = std::atoi(cur.c_str());
+            if (v > 0) out.push_back(v);
+            cur.clear();
+        }
+    }
+    return out;
+}
+
+void Session::ensureSongs(LevelEditorLayer* ed) {
+    if (!ed || !ed->m_level) return;
+    auto mdm = MusicDownloadManager::sharedState();
+    if (!mdm) return;
+    auto level = ed->m_level;
+    std::vector<int> songs = idList(std::string(level->m_songIDs));
+    if (level->m_songID > 0) songs.push_back(level->m_songID);
+    bool started = false;
+    for (int id : songs) {
+        if (mdm->isSongDownloaded(id) || m_songsAsked.contains(id)) continue;
+        m_songsAsked.insert(id);
+        started = true;
+        log::info("Collab: bajando la canción {}", id);
+        if (mdm->getSongInfoObject(id)) mdm->downloadSong(id);
+        else mdm->getSongInfo(id, true); // primero los datos de la canción, luego se baja
+    }
+    for (int id : idList(std::string(level->m_sfxIDs))) {
+        if (mdm->isSFXDownloaded(id) || m_sfxAsked.contains(id)) continue;
+        m_sfxAsked.insert(id);
+        started = true;
+        mdm->downloadSFX(id);
+    }
+    if (started) notify("Bajando la canción del nivel para que la escuches...");
 }
 
 std::string Session::metaNow(LevelEditorLayer* ed) {
@@ -1522,52 +1609,44 @@ void Session::alertClosed(std::string const& roomId, bool accepted) {
     }
 }
 
+// Las invitaciones ya no salen en ventanita: solo llegan al buzón.
+// Además de los avisos en vivo, el buzón se pide al servidor cada rato,
+// así no se pierde ninguna aunque salgas del nivel o se corte la conexión.
 void Session::updateInviteAlert(float dt) {
-    if (!m_alert) {
-        while (!m_alertQueue.empty()) {
-            auto inv = m_alertQueue.front();
-            m_alertQueue.pop_front();
-            bool stillThere = std::any_of(m_inbox.begin(), m_inbox.end(),
+    m_alertQueue.clear();
+    m_inviteTimer += dt;
+    if (m_inviteTimer < 15.f || m_inviteInFlight || !Net::get().isReady()) return;
+    this->refreshInbox();
+}
+
+void Session::refreshInbox() {
+    if (m_inviteInFlight || !Net::get().isReady()) return;
+    m_inviteTimer = 0.f;
+    m_inviteInFlight = true;
+    Net::get().call("/invites", matjson::Value::object(), [this](JsonResult res) {
+        m_inviteInFlight = false;
+        if (!res) return; // servidor viejo o sin internet: se intenta más tarde
+        auto data = res.unwrap();
+        std::vector<Invite> list;
+        int added = 0;
+        for (auto const& iv : jarr(data, "invites")) {
+            Invite inv;
+            inv.roomId = jstr(iv, "roomId");
+            inv.levelName = jstr(iv, "levelName");
+            inv.fromName = iv.contains("from") ? jstr(iv["from"], "username") : "Alguien";
+            if (inv.roomId.empty() || (m_active && inv.roomId == m_roomId)) continue;
+            bool known = std::any_of(m_inbox.begin(), m_inbox.end(),
                 [&](Invite const& i) { return i.roomId == inv.roomId; });
-            if (stillThere) {
-                m_alert = inv;
-                m_alertLeft = ALERT_SECONDS;
-                break;
-            }
+            if (!known) added++;
+            list.push_back(inv);
         }
-        if (!m_alert) return;
-    }
-    if (inTransition()) return;
-
-    if (playingLevel()) {
-        // jugando: solo un aviso, la ventana sale cuando salgas del nivel
-        if (m_notifiedInvite != m_alert->roomId) {
-            m_notifiedInvite = m_alert->roomId;
-            notify(fmt::format("{} te invitó a Collab. Sal del nivel para responder.", m_alert->fromName));
+        // el servidor manda: lo que ya no existe (sala cerrada) se quita del buzón
+        m_inbox = std::move(list);
+        if (added > 0) {
+            notify(added == 1 ? "Te llegó una invitación Collab a tu buzón"
+                : fmt::format("Te llegaron {} invitaciones Collab a tu buzón", added));
         }
-        return;
-    }
-
-    // si cambiaste de pantalla, la ventanita se vuelve a abrir en la nueva
-    if (!m_alertNode || !inRunningScene(m_alertNode)) {
-        if (m_alertNode) {
-            if (auto old = typeinfo_cast<InviteAlert*>(m_alertNode.data())) old->closeSilently();
-            m_alertNode = nullptr;
-        }
-        if (auto alert = InviteAlert::create(*m_alert, currentEditor() != nullptr)) {
-            alert->show();
-            m_alertNode = alert;
-        }
-        return;
-    }
-
-    m_alertLeft -= dt;
-    if (m_alertLeft <= 0.f) {
-        if (auto alert = typeinfo_cast<InviteAlert*>(m_alertNode.data())) alert->closeSilently();
-        m_alertNode = nullptr;
-        m_alert.reset();
-        notify("La invitación quedó guardada en tu perfil (botón Collab).");
-    }
+    }, 20);
 }
 
 // ------------------------------------------------------------------ cada frame
@@ -1716,6 +1795,8 @@ void Session::tick(float dt) {
         if (m_scanTimer >= SCAN_INTERVAL) {
             m_scanTimer = 0.f;
             this->scan();
+        } else {
+            this->scanHotTriggers(dt);
         }
         this->flushOps();
     }

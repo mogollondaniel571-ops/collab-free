@@ -133,6 +133,7 @@ bool InboxPopup::init() {
 
     this->rebuild();
     this->scheduleUpdate();
+    Session::get().refreshInbox(); // se piden las más nuevas al abrir
     return true;
 }
 

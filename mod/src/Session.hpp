@@ -12,6 +12,7 @@
 #include <Geode/binding/GameObject.hpp>
 #include <Geode/binding/GJGameLevel.hpp>
 #include <Geode/binding/SimplePlayer.hpp>
+#include <Geode/binding/SetupTriggerPopup.hpp>
 #include <matjson.hpp>
 #include <deque>
 #include <map>
@@ -101,6 +102,11 @@ public:
     // --- invitaciones guardadas
     std::vector<Invite> const& inbox() const { return m_inbox; }
     void removeInvite(std::string const& roomId, bool tellServer = false);
+    /// Pide el buzón al servidor ya mismo.
+    void refreshInbox();
+    /// Ventana de un trigger abierta / cerrada: sus cambios se mandan al instante.
+    void markHotTriggers(SetupTriggerPopup* popup);
+    void triggerPopupClosed();
     /// La ventanita de invitación se cerró (aceptada o "más tarde").
     void alertClosed(std::string const& roomId, bool accepted);
     float alertTimeLeft() const { return m_alertLeft; }
@@ -217,6 +223,20 @@ private:
 
     // invitaciones
     void updateInviteAlert(float dt);
+    float m_inviteTimer = 10.f;   // primera revisión del buzón al poco de abrir el juego
+    bool m_inviteInFlight = false;
+
+    // canciones que se mandaron a bajar
+    void ensureSongs(LevelEditorLayer* ed);
+    std::unordered_set<int> m_songsAsked;
+    std::unordered_set<int> m_sfxAsked;
+    float m_songCheck = 5.f;
+
+    // triggers con la ventana abierta
+    void scanHotTriggers(float dt);
+    std::unordered_set<GameObject*> m_hotObjects;
+    float m_hotLeft = 0.f;
+    float m_hotTimer = 0.f;
 
     bool m_initialized = false;
     bool m_active = false;

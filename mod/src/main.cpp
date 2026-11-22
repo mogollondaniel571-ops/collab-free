@@ -7,7 +7,9 @@
 #include <Geode/modify/EditLevelLayer.hpp>
 #include <Geode/modify/EditorPauseLayer.hpp>
 #include <Geode/modify/ProfilePage.hpp>
+#include <Geode/modify/MenuLayer.hpp>
 #include <Geode/modify/LevelSettingsLayer.hpp>
+#include <Geode/modify/SetupTriggerPopup.hpp>
 #include <Geode/binding/SongSelectNode.hpp>
 #include <Geode/binding/ButtonSprite.hpp>
 #include <Geode/binding/CCMenuItemSpriteExtra.hpp>
@@ -310,5 +312,59 @@ class $modify(CollabEditLevelLayer, EditLevelLayer) {
         if (!s.isRoomLevel(m_level)) s.setHostOnNextEditor(m_level);
         // abre el editor como el botón normal de editar
         this->onEdit(sender);
+    }
+};
+
+// ------------------------------------------------------------------ triggers en tiempo real
+
+// Mientras la ventana de un trigger está abierta, sus cambios se mandan casi al
+// instante (no hay que esperar a cerrarla).
+class $modify(CollabTriggerPopup, SetupTriggerPopup) {
+    void show() {
+        SetupTriggerPopup::show();
+        if (!Session::get().isActive()) return;
+        Session::get().markHotTriggers(this);
+        this->schedule(schedule_selector(CollabTriggerPopup::collabHot), 0.2f);
+    }
+
+    void collabHot(float) {
+        Session::get().markHotTriggers(this);
+    }
+
+    void onClose(CCObject* sender) {
+        Session::get().markHotTriggers(this);
+        SetupTriggerPopup::onClose(sender);
+        Session::get().triggerPopupClosed();
+    }
+};
+
+// ------------------------------------------------------------------ buzón en el menú principal
+
+// Las invitaciones llegan solo al buzón; este botón lo deja a mano en el menú.
+class $modify(CollabMenuLayer, MenuLayer) {
+    struct Fields {
+        CCMenuItemSpriteExtra* inbox = nullptr;
+    };
+
+    bool init() {
+        if (!MenuLayer::init()) return false;
+        auto menu = this->getChildByID("bottom-menu");
+        if (!menu) return true;
+        auto btn = createInboxButton(this, menu_selector(CollabMenuLayer::onCollabInbox));
+        if (!btn) return true;
+        btn->setID("collab-inbox-main"_spr);
+        menu->addChild(btn);
+        menu->updateLayout();
+        m_fields->inbox = btn;
+        this->schedule(schedule_selector(CollabMenuLayer::updateCollabInbox), 0.5f);
+        return true;
+    }
+
+    void updateCollabInbox(float) {
+        if (m_fields->inbox) updateInboxButton(m_fields->inbox);
+    }
+
+    void onCollabInbox(CCObject*) {
+        if (auto popup = InboxPopup::create()) popup->show();
     }
 };
