@@ -540,6 +540,11 @@ const routes = {
         return [200, { ok: true }];
     },
 
+    // el buzón: las invitaciones que tienes guardadas (el mod lo pide cada rato)
+    "/invites": (body, client) => {
+        return [200, { invites: invitesFor(client.accountID) }];
+    },
+
     // descartar una invitación guardada
     "/invite/dismiss": (body, client) => {
         removeInvite(client.accountID, String(body.roomId || ""));
