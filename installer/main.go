@@ -1,5 +1,5 @@
 // Instalador de Collab Free para Windows.
-// Instala Geode v6.0.0-alpha.2 (si falta) y copia los mods que vienen adentro.
+// Instala Geode v6.0.0 (si falta) y copia los mods que vienen adentro.
 package main
 
 import (
@@ -24,8 +24,8 @@ import (
 var mods embed.FS
 
 const (
-	geodeZip     = "https://github.com/geode-sdk/geode/releases/download/v6.0.0-alpha.2/geode-v6.0.0-alpha.2-win.zip"
-	resourcesZip = "https://github.com/geode-sdk/geode/releases/download/v6.0.0-alpha.2/resources.zip"
+	geodeZip     = "https://github.com/geode-sdk/geode/releases/download/v6.0.0/geode-v6.0.0-win.zip"
+	resourcesZip = "https://github.com/geode-sdk/geode/releases/download/v6.0.0/resources.zip"
 )
 
 // la versión la pone GitHub al compilar (sale de mod/mod.json)
@@ -198,7 +198,7 @@ func main() {
 	if _, err := os.Stat(filepath.Join(gd, "Geode.dll")); err == nil {
 		fmt.Println("Geode ya está instalado (se actualizará solo si hace falta).")
 	} else {
-		fmt.Println("\nDescargando Geode v6.0.0-alpha.2...")
+		fmt.Println("\nDescargando Geode v6.0.0...")
 		data, err := download(geodeZip)
 		if err != nil {
 			fail("No se pudo descargar Geode. Revisa tu internet.", err)

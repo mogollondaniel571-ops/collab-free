@@ -45,10 +45,10 @@ Son 4 pasos. Los pasos 1 a 3 los haces **una sola vez**. Tus amigos solo hacen e
 
 ## Paso 3: Instalar Geode v6 (versión de prueba)
 
-El mod usa **Geode v6.0.0-alpha.2**, que es la que funciona con Geometry Dash 2.2091.
+El mod usa **Geode v6.0.0**, que es la que funciona con Geometry Dash 2.2091.
 
 1. Entra a https://github.com/geode-sdk/geode/releases
-2. Busca **v6.0.0-alpha.2** y descarga lo de Windows (el instalador o el zip de Windows).
+2. Busca **v6.0.0** y descarga lo de Windows (el instalador o el zip de Windows).
 3. Instálalo en tu carpeta de Geometry Dash.
 
 > Es una alfa: algunos otros mods tuyos pueden no funcionar todavía con ella.

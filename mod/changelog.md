@@ -1,3 +1,7 @@
+# v1.5.1
+- Actualizado a Geode v6.0.0 (la versión oficial para Geometry Dash 2.2091). El instalador ahora baja esa.
+- Quitadas las hitboxes y el rastro. El noclip se queda.
+
 # v1.5.0
 - La canción del nivel ahora se baja sola si no la tenías: todos escuchan la música y pueden poner los objetos al ritmo.
 - Las invitaciones ya no salen en ventanita: llegan solo al buzón (botón Collab en tu perfil y en el menú principal). El buzón se revisa en el servidor cada 15 segundos, así ya no se pierden.
