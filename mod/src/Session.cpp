@@ -1051,10 +1051,16 @@ void Session::removeLocal(GameObject* obj) {
     auto ed = this->editor();
     Ref<GameObject> keep = obj;
     if (ed) {
-        if (auto ui = ed->m_editorUI) {
-            if (isSelectedLocally(ed, obj)) ui->deselectObject(obj);
+        // si el objeto ya no está en el nivel (lo borraste tú justo antes), quitarlo otra vez
+        // hace que el juego se cierre: solo se olvida
+        bool inLevel = obj->getParent() != nullptr
+            && (!ed->m_objects || ed->m_objects->count() > 30000 || ed->m_objects->containsObject(obj));
+        if (inLevel) {
+            if (auto ui = ed->m_editorUI) {
+                if (isSelectedLocally(ed, obj)) ui->deselectObject(obj);
+            }
+            ed->removeObject(obj, true);
         }
-        ed->removeObject(obj, true);
     }
     // se guarda un rato por si alguna ventana todavía lo usa
     m_graveyard.push_back(keep);
@@ -1786,6 +1792,8 @@ void Session::tick(float dt) {
     }
     if (m_job) {
         // niveles grandes se cargan de a poco para que el juego no se congele
+        // (no mientras pruebas el nivel: crear objetos ahí cierra el juego)
+        if (this->isPlaytesting() || this->inTransition()) return;
         if (!this->stepSnapshot()) return;
         this->finishSnapshot();
     }

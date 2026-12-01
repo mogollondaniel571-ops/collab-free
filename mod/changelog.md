@@ -1,3 +1,6 @@
+# v1.6.2
+- Arreglo de cierres del juego: ya no se intenta quitar un objeto que ya no está en el nivel, ni se cargan objetos de la sala mientras pruebas el nivel o cambia la pantalla.
+
 # v1.6.1
 - Arreglo contra duplicación de objetos: al entrar o volver a abrir el nivel de la sala, todo lo que sobra de tu copia local se quita de forma más segura, y ya no se deja ningún objeto de más sin asociar a la sala.
 
