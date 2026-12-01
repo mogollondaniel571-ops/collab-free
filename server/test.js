@@ -103,34 +103,28 @@ async function poll(c) {
     [s, d] = await post("/poll", { client: c.client, token: c.token, since: c.since });
     assert(!d.events.some((e) => e.type === "voice"), "quien habla no se oye a sí mismo");
 
-    // duplicados: el mismo objeto exacto con otro id se rechaza y se avisa a quien lo mandó
-    [s] = await post("/room/ops", { ...auth(b), ops: [{ t: "a", id: "dupA", s: "1,1,2,100,3,200" }] });
-    assert(s === 200, "objeto nuevo aceptado");
+    // copiar y pegar encima (mismo objeto, misma posición) SÍ se permite
+    [s] = await post("/room/ops", { ...auth(b), ops: [{ t: "a", id: "cpA", s: "1,8,2,500,3,500,21,3" }] });
     await poll(c);
-    [s] = await post("/room/ops", { ...auth(c), ops: [{ t: "a", id: "dupB", s: "1,1,2,100,3,200" }] });
-    assert(s === 200, "el envío no falla");
-    ev = await poll(c);
-    assert(ev.some((e) => e.type === "dup" && e.ids.includes("dupB")), "se avisa del duplicado");
+    [s] = await post("/room/ops", { ...auth(c), ops: [{ t: "a", id: "cpB", s: "1,8,2,500,3,500,21,3" }] });
     ev = await poll(b);
-    assert(!ev.some((e) => e.type === "ops" && e.ops.some((o) => o.id === "dupB")), "el duplicado no se reparte");
-    [s] = await post("/room/ops", { ...auth(c), ops: [{ t: "a", id: "dupC", s: "1,1,2,100,3,300" }] });
-    ev = await poll(b);
-    assert(ev.some((e) => e.type === "ops" && e.ops.some((o) => o.id === "dupC")), "uno distinto sí pasa");
-
-    // casi duplicado: igual pero 2 unidades corrido -> se rechaza; 10 unidades corrido -> pasa
-    [s] = await post("/room/ops", { ...auth(b), ops: [{ t: "a", id: "nearA", s: "1,8,2,500,3,500,21,3" }] });
+    assert(ev.some((e) => e.type === "ops" && e.ops.some((o) => o.id === "cpB")), "copy+paste encima de otro sí pasa");
+    // fantasma: b mueve un objeto 2 unidades y c manda el viejo como nuevo -> se rechaza
+    [s] = await post("/room/ops", { ...auth(b), ops: [{ t: "m", id: "cpA", s: "1,8,2,502,3,500,21,3" }] });
     await poll(c);
-    [s] = await post("/room/ops", { ...auth(c), ops: [{ t: "a", id: "nearB", s: "1,8,2,502,3,500,21,3" }] });
+    [s] = await post("/room/ops", { ...auth(c), ops: [{ t: "a", id: "ghost1", s: "1,8,2,500,3,500,21,3" }] });
     ev = await poll(c);
     if (!ev.some((e) => e.type === "dup")) ev = ev.concat(await poll(c));
-    assert(ev.some((e) => e.type === "dup" && e.ids.includes("nearB")), "una copia a 2 unidades se rechaza");
-    [s] = await post("/room/ops", { ...auth(c), ops: [{ t: "a", id: "nearC", s: "1,8,2,520,3,500,21,3" }] });
-    ev = await poll(b);
-    assert(ev.some((e) => e.type === "ops" && e.ops.some((o) => o.id === "nearC")), "a 20 unidades sí pasa");
-    // mover el original un poco no es copia
-    [s] = await post("/room/ops", { ...auth(b), ops: [{ t: "m", id: "nearA", s: "1,8,2,502,3,500,21,3" }] });
+    assert(ev.some((e) => e.type === "dup" && e.ids.includes("ghost1")), "el fantasma del objeto viejo se rechaza");
+    // lo que borras tú y deshaces tú sí vuelve
+    [s] = await post("/room/ops", { ...auth(b), ops: [{ t: "d", id: "cpA" }] });
+    [s] = await post("/room/ops", { ...auth(b), ops: [{ t: "a", id: "undoA", s: "1,8,2,502,3,500,21,3" }] });
     ev = await poll(c);
-    assert(ev.some((e) => e.type === "ops" && e.ops.some((o) => o.id === "nearA")), "mover un objeto sigue permitido");
+    assert(ev.some((e) => e.type === "ops" && e.ops.some((o) => o.id === "undoA")), "deshacer lo que borraste tú sí pasa");
+    // mover el original un poco es normal
+    [s] = await post("/room/ops", { ...auth(b), ops: [{ t: "m", id: "undoA", s: "1,8,2,505,3,500,21,3" }] });
+    ev = await poll(c);
+    assert(ev.some((e) => e.type === "ops" && e.ops.some((o) => o.id === "undoA")), "mover un objeto sigue permitido");
 
     // seguridad: un lote grande (pegar) pasa, una inundación se bloquea solo a quien la manda
     const mk = (p, n, k = 999) => Array.from({ length: n }, (_, i) => ({ t: "a", id: p + i, s: `1,${i + 1},2,${i * 30},3,${k}` }));

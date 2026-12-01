@@ -146,37 +146,27 @@ function nearParts(str) {
     if (x === null || y === null || Number.isNaN(x) || Number.isNaN(y)) return null;
     return { key: rest.join(","), x, y };
 }
-function nearIndex(room) {
-    if (!room._ni) {
-        room._ni = new Map(); // key -> Map(id -> [x, y])
-        room._nk = new Map(); // id -> key
-        for (const [id, str] of room.objects) nearSet(room, id, str);
-    }
-    return room._ni;
-}
-function nearDel(room, id) {
-    const k = room._nk.get(id);
-    if (k === undefined) return;
-    const m = room._ni.get(k);
-    if (m) { m.delete(id); if (!m.size) room._ni.delete(k); }
-    room._nk.delete(id);
-}
-function nearSet(room, id, str) {
-    nearDel(room, id);
+// Fantasmas: un objeto que acaba de ser movido o borrado por UNA persona y que OTRA persona
+// manda como "nuevo" en su posición vieja (a menos de NEAR unidades) durante los siguientes
+// GHOST_MS. Copiar y pegar encima de un objeto, o deshacer lo que borraste tú, sí se permite.
+const GHOST_MS = 4000;
+function vacate(room, clientId, str) {
     const np = nearParts(str || "");
     if (!np) return;
-    let m = room._ni.get(np.key);
-    if (!m) { m = new Map(); room._ni.set(np.key, m); }
-    m.set(id, [np.x, np.y]);
-    room._nk.set(id, np.key);
+    if (!room._vac) room._vac = [];
+    const t = now();
+    room._vac = room._vac.filter((v) => t - v.t < GHOST_MS);
+    if (room._vac.length > 2000) room._vac.splice(0, room._vac.length - 2000);
+    room._vac.push({ t, by: clientId, key: np.key, x: np.x, y: np.y });
 }
-function nearDup(room, id, str) {
+function isGhost(room, clientId, str) {
+    if (!room._vac || !room._vac.length) return false;
     const np = nearParts(str || "");
     if (!np) return false;
-    const m = room._ni.get(np.key);
-    if (!m) return false;
-    for (const [oid, [x, y]] of m) {
-        if (oid !== id && Math.abs(x - np.x) < NEAR && Math.abs(y - np.y) < NEAR) return true;
+    const t = now();
+    for (const v of room._vac) {
+        if (t - v.t < GHOST_MS && v.by !== clientId && v.key === np.key
+            && Math.abs(v.x - np.x) < NEAR && Math.abs(v.y - np.y) < NEAR) return true;
     }
     return false;
 }
@@ -388,7 +378,7 @@ const routes = {
         for (const [id, str] of body.objects || []) {
             room.objects.set(String(id), String(str));
         }
-        room._si = null; room._ni = null;
+        room._si = null;
         rooms.set(room.id, room);
         client.roomId = room.id;
         log(`sala ${room.id} creada por ${client.username} (${room.objects.size} objetos)`);
@@ -480,7 +470,6 @@ const routes = {
         const ops = [];
         const dups = [];
         const si = strIndex(room);
-        nearIndex(room);
         const incoming = (body.ops || []).filter((o) => o && o.t === "a").length;
         let allowedAdds = incoming ? takeTokens(client, incoming) : 0;
         let flood = 0;
@@ -497,32 +486,25 @@ const routes = {
                     if (allowedAdds <= 0) { dups.push(id); flood++; continue; }
                     allowedAdds--;
                 }
-                if (op.t === "a" && old === undefined && str) {
-                    const other = si.get(str);
-                    if (other && other !== id && room.objects.get(other) === str) {
-                        dups.push(id);
-                        continue;
-                    }
-                    if (nearDup(room, id, str)) {
-                        dups.push(id);
-                        near++;
-                        continue;
-                    }
+                if (op.t === "a" && old === undefined && str && isGhost(room, client.id, str)) {
+                    dups.push(id);
+                    near++;
+                    continue;
                 }
+                if (op.t === "m" && old !== undefined && old !== str) vacate(room, client.id, old);
                 if (old !== undefined && si.get(old) === id) si.delete(old);
                 if (op.t === "a" && old === undefined) {
                     room.authors.set(id, client.username);
                     added++;
                 }
                 room.objects.set(id, str);
-                nearSet(room, id, str);
                 if (!si.has(str)) si.set(str, id);
                 ops.push({ t: op.t, id, s: str });
             } else if (op.t === "d") {
                 const old = room.objects.get(id);
                 if (old !== undefined && si.get(old) === id) si.delete(old);
+                if (old !== undefined) vacate(room, client.id, old);
                 room.objects.delete(id);
-                nearDel(room, id);
                 ops.push({ t: "d", id });
             } else if (op.t === "h") {
                 // ajustes del nivel (colores, canción...)
@@ -551,7 +533,7 @@ const routes = {
             log(`sala ${room.id}: BLOQUEADOS ${flood} objetos nuevos de ${client.username} (demasiados seguidos, posible bug de su mod)`);
         }
         if (dups.length - flood > 0) {
-            log(`sala ${room.id}: ${dups.length - flood} objetos duplicados rechazados (de ${client.username})${near ? ` [${near} casi iguales, a pocos píxeles]` : ""}`);
+            log(`sala ${room.id}: ${dups.length - flood} objetos duplicados rechazados (de ${client.username})${near ? ` [${near} fantasmas: objeto viejo de otro jugador]` : ""}`);
         }
         if (dups.length) pushEvent(client, { type: "dup", ids: dups });
         return [200, { ok: true }];
@@ -725,7 +707,7 @@ const routes = {
                 room.meta = String(body.meta || room.meta);
                 room.objects = new Map();
                 for (const [id, str] of body.objects || []) room.objects.set(String(id), String(str));
-                room._si = null; room._ni = null;
+                room._si = null;
                 room.savedAt = savedAt;
                 broadcast(room, { type: "resync" }, client.id);
                 log(`sala ${roomId} actualizada con una copia más nueva de ${client.username}`);
@@ -752,7 +734,7 @@ const routes = {
                 emptySince: null,
             };
             for (const [id, str] of body.objects || []) room.objects.set(String(id), String(str));
-            room._si = null; room._ni = null;
+            room._si = null;
             rooms.set(roomId, room);
             log(`sala ${roomId} revivida por ${client.username} (${room.objects.size} objetos)`);
             // los que ya están conectados y eran de la sala vuelven solos

@@ -1,6 +1,6 @@
 # v1.6.5
 - Arreglo de las copias a 2 píxeles: al mover o borrar un objeto de otro jugador, el mod ya no deja el objeto viejo en tu nivel (antes pasaba con objetos fuera de pantalla y luego se mandaba a la sala como "nuevo").
-- El servidor también rechaza un objeto casi idéntico a otro (misma cosa a menos de 4 unidades) para que esas copias no se repartan.
+- El servidor ya no rechaza objetos idénticos (Copy+Paste encima vuelve a funcionar). Solo rechaza "fantasmas": el objeto viejo que otro jugador manda como nuevo justo después de que lo moviste o borraste.
 
 # v1.6.4
 - Red de seguridad contra la multiplicación de objetos: el servidor rechaza un objeto idéntico a uno que ya existe (mismo bloque, misma posición) y el mod lo quita de tu nivel.
