@@ -49,7 +49,7 @@ jobs:
     needs: ["build"]
     permissions:
       actions: read
-      contents: read
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -86,3 +86,12 @@ jobs:
         with:
           name: Instalador-Collab-Free
           path: Instalador-Collab-Free.exe
+
+      - name: Publicar el instalador en Releases (para bajarlo con un clic)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(jq -r .version mod/mod.json)
+          gh release delete "$VERSION" -R ${{ github.repository }} --yes --cleanup-tag || true
+          gh release create "$VERSION" Instalador-Collab-Free.exe -R ${{ github.repository }} --target ${{ github.sha }} --title "Collab Free $VERSION" --notes "Baja Instalador-Collab-Free.exe y ábrelo."
