@@ -1,3 +1,6 @@
+# v1.6.3
+- Arreglo contra la multiplicación de objetos: los objetos que llegan de la sala se registran por lo que realmente quedó en el nivel, no por lo que devuelve el juego.
+
 # v1.6.2
 - Arreglo de cierres del juego: ya no se intenta quitar un objeto que ya no está en el nivel, ni se cargan objetos de la sala mientras pruebas el nivel o cambia la pantalla.
 

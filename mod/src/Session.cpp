@@ -1025,16 +1025,32 @@ void Session::flushOps() {
     });
 }
 
+// Objetos que se agregaron al nivel desde que había `before` objetos. No se confía solo en
+// lo que devuelve el juego: si no coincide con lo que realmente quedó en el nivel, los objetos
+// "de más" se verían como nuevos y se mandarían otra vez a la sala (todo se multiplicaría).
+static std::vector<GameObject*> addedSince(LevelEditorLayer* ed, size_t before) {
+    std::vector<GameObject*> out;
+    if (!ed || !ed->m_objects) return out;
+    size_t count = ed->m_objects->count();
+    for (size_t i = before; i < count; i++) {
+        out.push_back(static_cast<GameObject*>(ed->m_objects->objectAtIndex(i)));
+    }
+    return out;
+}
+
 GameObject* Session::createLocal(std::string const& id, std::string const& str) {
     auto ed = this->editor();
     if (!ed || str.empty()) return nullptr;
+    size_t before = ed->m_objects ? ed->m_objects->count() : 0;
     auto arr = ed->createObjectsFromString(str, true, true);
-    if (!arr || arr->count() == 0) return nullptr;
-    auto obj = static_cast<GameObject*>(arr->objectAtIndex(0));
-    // si por algún motivo se crearon objetos de más, no se dejan sueltos (se duplicarían)
-    for (int i = (int)arr->count() - 1; i >= 1; i--) {
-        ed->removeObject(static_cast<GameObject*>(arr->objectAtIndex(i)), true);
+    auto added = addedSince(ed, before);
+    if (added.empty()) {
+        if (arr && arr->count() > 0) log::warn("Collab: el juego devolvió objetos que no están en el nivel");
+        return nullptr;
     }
+    // el primero es el objeto; si hay más, sobran (se quitan para que no se dupliquen)
+    auto obj = added.front();
+    for (size_t i = added.size(); i-- > 1;) ed->removeObject(added[i], true);
     this->registerObject(id, obj, this->saveString(obj));
     return obj;
 }
@@ -2233,20 +2249,21 @@ void Session::createBatch(std::vector<std::pair<std::string, std::string>>& list
         joined += str;
         joined += ';';
     }
-    auto arr = ed->createObjectsFromString(joined, true, true);
+    size_t before = ed->m_objects ? ed->m_objects->count() : 0;
+    ed->createObjectsFromString(joined, true, true);
+    auto added = addedSince(ed, before);
     size_t expected = std::count_if(list.begin(), list.end(), [](auto const& p) { return !p.second.empty(); });
-    if (arr && arr->count() == expected) {
+    if (added.size() == expected) {
         size_t i = 0;
         for (auto const& [id, str] : list) {
             if (str.empty()) continue;
-            auto obj = static_cast<GameObject*>(arr->objectAtIndex(i++));
+            auto obj = added[i++];
             this->registerObject(id, obj, this->saveString(obj));
         }
     } else {
-        // no coincidió: se hace de uno en uno
-        if (arr) {
-            for (auto obj : CCArrayExt<GameObject*>(arr)) ed->removeObject(obj, true);
-        }
+        // no coincidió: se quitan todos los que se acaban de crear y se hace de uno en uno
+        log::warn("Collab: se esperaban {} objetos y se crearon {}", expected, added.size());
+        for (size_t i = added.size(); i-- > 0;) ed->removeObject(added[i], true);
         for (auto const& [id, str] : list) this->createLocal(id, str);
     }
     list.clear();
