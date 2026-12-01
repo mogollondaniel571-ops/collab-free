@@ -117,6 +117,27 @@ async function poll(c) {
     ev = await poll(b);
     assert(ev.some((e) => e.type === "ops" && e.ops.some((o) => o.id === "dupC")), "uno distinto sí pasa");
 
+    // seguridad: un lote grande (pegar) pasa, una inundación se bloquea solo a quien la manda
+    const mk = (p, n, k = 999) => Array.from({ length: n }, (_, i) => ({ t: "a", id: p + i, s: `1,${i + 1},2,${i * 30},3,${k}` }));
+    await poll(b); await poll(c);
+    [s] = await post("/room/ops", { ...auth(b), ops: mk("pasteB", 1500) });
+    ev = await poll(c);
+    assert(ev.some((e) => e.type === "ops" && e.ops.length === 1500), "pegar 1500 objetos sí pasa");
+    [s] = await post("/room/ops", { ...auth(c), ops: mk("floodC", 3000, 555) });
+    ev = await poll(c);
+    const dupEv = ev.filter((e) => e.type === "dup").flatMap((e) => e.ids);
+    assert(dupEv.length === 0, "c todavía tiene cubeta para 3000");
+    [s] = await post("/room/ops", { ...auth(c), ops: mk("floodC2_", 3000, 777) });
+    ev = await poll(c);
+    if (!ev.some((e) => e.type === "dup")) ev = ev.concat(await poll(c));
+    const rej = ev.filter((e) => e.type === "dup").flatMap((e) => e.ids);
+    assert(rej.length >= 1500, "la inundación de c se rechaza y se le avisa (" + rej.length + ")");
+    [s] = await post("/room/ops", { ...auth(b), ops: [{ t: "a", id: "bOk", s: "1,7,2,7,3,7" }] });
+    ev = await poll(c);
+    assert(ev.some((e) => e.type === "ops" && e.ops.some((o) => o.id === "bOk")), "b no se ve afectado por el bloqueo de c");
+    const dbg = await (await fetch(BASE + "/debug")).json();
+    assert(JSON.stringify(dbg.salas).includes("rechazados"), "el /debug muestra el autor y sus rechazados");
+
     console.log("\nTodo bien ✔");
     process.exit(0);
 })();

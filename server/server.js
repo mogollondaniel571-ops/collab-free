@@ -105,6 +105,32 @@ function strIndex(room) {
     return room._si;
 }
 
+// ---- seguridad contra bloques fantasma ----
+// Cada persona tiene su propia "cubeta" de bloques nuevos. Poner a mano es lento y pegar un
+// grupo grande entra bien (cabe en la cubeta), pero un bug que suelta cientos de bloques sin
+// parar se vacía la cubeta y el resto se rechaza. Nunca se mezcla lo de una persona con otra.
+const BUCKET_MAX = 4000;     // bloques que una persona puede meter de golpe (pegar)
+const BUCKET_REFILL = 400;   // y cuántos se le recuperan por segundo
+const BATCH_LOG = 30;        // un lote así o mayor queda en el registro con su autor
+
+function takeTokens(client, n) {
+    const t = now();
+    if (!client.bucket) client.bucket = { tokens: BUCKET_MAX, t };
+    const b = client.bucket;
+    b.tokens = Math.min(BUCKET_MAX, b.tokens + ((t - b.t) / 1000) * BUCKET_REFILL);
+    b.t = t;
+    const ok = Math.min(n, Math.floor(b.tokens));
+    b.tokens -= ok;
+    return ok; // cuántos de los n se aceptan
+}
+
+function authorStat(room, name) {
+    if (!room.stats) room.stats = new Map();
+    let st = room.stats.get(name);
+    if (!st) { st = { agregados: 0, lotes: 0, rechazados: 0 }; room.stats.set(name, st); }
+    return st;
+}
+
 function pushEvent(client, event) {
     // la voz no se guarda si el jugador va muy atrasado: se pierde un pedacito y ya
     if (event.type === "voice" && client.queue.length > 400) return;
@@ -404,12 +430,21 @@ const routes = {
         const ops = [];
         const dups = [];
         const si = strIndex(room);
+        const incoming = (body.ops || []).filter((o) => o && o.t === "a").length;
+        let allowedAdds = incoming ? takeTokens(client, incoming) : 0;
+        let flood = 0;
+        let added = 0;
+        if (!room.authors) room.authors = new Map();
         for (const op of body.ops || []) {
             const id = String(op.id || "");
             if (!id) continue;
             if (op.t === "a" || op.t === "m") {
                 const str = String(op.s || "");
                 const old = room.objects.get(id);
+                if (op.t === "a" && old === undefined) {
+                    if (allowedAdds <= 0) { dups.push(id); flood++; continue; }
+                    allowedAdds--;
+                }
                 if (op.t === "a" && old === undefined && str) {
                     const other = si.get(str);
                     if (other && other !== id && room.objects.get(other) === str) {
@@ -418,6 +453,10 @@ const routes = {
                     }
                 }
                 if (old !== undefined && si.get(old) === id) si.delete(old);
+                if (op.t === "a" && old === undefined) {
+                    room.authors.set(id, client.username);
+                    added++;
+                }
                 room.objects.set(id, str);
                 if (!si.has(str)) si.set(str, id);
                 ops.push({ t: op.t, id, s: str });
@@ -440,10 +479,22 @@ const routes = {
             // también se le devuelve al que lo envió, para que sepa el orden
             broadcast(room, { type: "ops", from: client.id, ops });
         }
-        if (dups.length) {
-            log(`sala ${room.id}: ${dups.length} objetos duplicados rechazados (de ${client.username})`);
-            pushEvent(client, { type: "dup", ids: dups });
+        if (added) {
+            const st = authorStat(room, client.username);
+            st.agregados += added;
+            if (added >= BATCH_LOG) {
+                st.lotes++;
+                log(`sala ${room.id}: ${client.username} agregó un lote de ${added} objetos de golpe`);
+            }
         }
+        if (flood) {
+            authorStat(room, client.username).rechazados += flood;
+            log(`sala ${room.id}: BLOQUEADOS ${flood} objetos nuevos de ${client.username} (demasiados seguidos, posible bug de su mod)`);
+        }
+        if (dups.length - flood > 0) {
+            log(`sala ${room.id}: ${dups.length - flood} objetos duplicados rechazados (de ${client.username})`);
+        }
+        if (dups.length) pushEvent(client, { type: "dup", ids: dups });
         return [200, { ok: true }];
     },
 
@@ -719,6 +770,7 @@ const server = http.createServer(async (req, res) => {
             miembros: roomMembers(r).map((c) => `${c.username} (${c.state})`),
             porVolver: r.returning.size,
             objetos: r.objects.size,
+            autores: r.stats ? Object.fromEntries(r.stats) : {},
         }));
         sendJson(res, 200, { conectados: online, salas: roomList, registro: logLines.slice(-80) });
         return;
