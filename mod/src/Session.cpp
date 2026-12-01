@@ -735,6 +735,17 @@ void Session::onEvent(matjson::Value const& ev) {
             notify(fmt::format("{}: {}", msg.username, msg.text));
         }
     }
+    else if (type == "dup") {
+        // el servidor dice que esos objetos ya existían (eran copias): se quitan de tu nivel
+        for (auto const& v : jarr(ev, "ids")) {
+            auto id = v.asString().unwrapOr("");
+            m_pending.erase(id);
+            auto it = m_byId.find(id);
+            if (it == m_byId.end()) continue;
+            geode::Ref<GameObject> obj = it->second;
+            this->removeLocal(obj);
+        }
+    }
     else if (type == "voice") {
         Voice::get().onVoiceEvent(jstr(ev, "from"), jstr(ev, "d"));
     }

@@ -103,6 +103,20 @@ async function poll(c) {
     [s, d] = await post("/poll", { client: c.client, token: c.token, since: c.since });
     assert(!d.events.some((e) => e.type === "voice"), "quien habla no se oye a sí mismo");
 
+    // duplicados: el mismo objeto exacto con otro id se rechaza y se avisa a quien lo mandó
+    [s] = await post("/room/ops", { ...auth(b), ops: [{ t: "a", id: "dupA", s: "1,1,2,100,3,200" }] });
+    assert(s === 200, "objeto nuevo aceptado");
+    await poll(c);
+    [s] = await post("/room/ops", { ...auth(c), ops: [{ t: "a", id: "dupB", s: "1,1,2,100,3,200" }] });
+    assert(s === 200, "el envío no falla");
+    ev = await poll(c);
+    assert(ev.some((e) => e.type === "dup" && e.ids.includes("dupB")), "se avisa del duplicado");
+    ev = await poll(b);
+    assert(!ev.some((e) => e.type === "ops" && e.ops.some((o) => o.id === "dupB")), "el duplicado no se reparte");
+    [s] = await post("/room/ops", { ...auth(c), ops: [{ t: "a", id: "dupC", s: "1,1,2,100,3,300" }] });
+    ev = await poll(b);
+    assert(ev.some((e) => e.type === "ops" && e.ops.some((o) => o.id === "dupC")), "uno distinto sí pasa");
+
     console.log("\nTodo bien ✔");
     process.exit(0);
 })();

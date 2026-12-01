@@ -96,6 +96,15 @@ function auth(body) {
     return client;
 }
 
+// índice "texto del objeto -> id" para detectar duplicados rápido
+function strIndex(room) {
+    if (!room._si) {
+        room._si = new Map();
+        for (const [id, str] of room.objects) if (str && !room._si.has(str)) room._si.set(str, id);
+    }
+    return room._si;
+}
+
 function pushEvent(client, event) {
     // la voz no se guarda si el jugador va muy atrasado: se pierde un pedacito y ya
     if (event.type === "voice" && client.queue.length > 400) return;
@@ -303,6 +312,7 @@ const routes = {
         for (const [id, str] of body.objects || []) {
             room.objects.set(String(id), String(str));
         }
+        room._si = null;
         rooms.set(room.id, room);
         client.roomId = room.id;
         log(`sala ${room.id} creada por ${client.username} (${room.objects.size} objetos)`);
@@ -383,6 +393,8 @@ const routes = {
     },
 
     // cambios de objetos: a = agregar, m = modificar, d = borrar
+    // Dos objetos con exactamente el mismo texto (mismo bloque, misma posición, mismo todo) no
+    // pasan: es un duplicado, no se guarda ni se reparte, y se le avisa al que lo mandó.
     "/room/ops": (body, client) => {
         const room = rooms.get(client.roomId);
         if (!room) return [400, { error: "No estás en una sala." }];
@@ -390,13 +402,28 @@ const routes = {
             return [403, { error: "Estás en modo solo mirar." }];
         }
         const ops = [];
+        const dups = [];
+        const si = strIndex(room);
         for (const op of body.ops || []) {
             const id = String(op.id || "");
             if (!id) continue;
             if (op.t === "a" || op.t === "m") {
-                room.objects.set(id, String(op.s || ""));
-                ops.push({ t: op.t, id, s: String(op.s || "") });
+                const str = String(op.s || "");
+                const old = room.objects.get(id);
+                if (op.t === "a" && old === undefined && str) {
+                    const other = si.get(str);
+                    if (other && other !== id && room.objects.get(other) === str) {
+                        dups.push(id);
+                        continue;
+                    }
+                }
+                if (old !== undefined && si.get(old) === id) si.delete(old);
+                room.objects.set(id, str);
+                if (!si.has(str)) si.set(str, id);
+                ops.push({ t: op.t, id, s: str });
             } else if (op.t === "d") {
+                const old = room.objects.get(id);
+                if (old !== undefined && si.get(old) === id) si.delete(old);
                 room.objects.delete(id);
                 ops.push({ t: "d", id });
             } else if (op.t === "h") {
@@ -412,6 +439,10 @@ const routes = {
         if (ops.length) {
             // también se le devuelve al que lo envió, para que sepa el orden
             broadcast(room, { type: "ops", from: client.id, ops });
+        }
+        if (dups.length) {
+            log(`sala ${room.id}: ${dups.length} objetos duplicados rechazados (de ${client.username})`);
+            pushEvent(client, { type: "dup", ids: dups });
         }
         return [200, { ok: true }];
     },
@@ -584,6 +615,7 @@ const routes = {
                 room.meta = String(body.meta || room.meta);
                 room.objects = new Map();
                 for (const [id, str] of body.objects || []) room.objects.set(String(id), String(str));
+                room._si = null;
                 room.savedAt = savedAt;
                 broadcast(room, { type: "resync" }, client.id);
                 log(`sala ${roomId} actualizada con una copia más nueva de ${client.username}`);
@@ -610,6 +642,7 @@ const routes = {
                 emptySince: null,
             };
             for (const [id, str] of body.objects || []) room.objects.set(String(id), String(str));
+            room._si = null;
             rooms.set(roomId, room);
             log(`sala ${roomId} revivida por ${client.username} (${room.objects.size} objetos)`);
             // los que ya están conectados y eran de la sala vuelven solos

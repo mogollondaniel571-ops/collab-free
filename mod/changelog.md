@@ -1,3 +1,6 @@
+# v1.6.4
+- Red de seguridad contra la multiplicación de objetos: el servidor rechaza un objeto idéntico a uno que ya existe (mismo bloque, misma posición) y el mod lo quita de tu nivel.
+
 # v1.6.3
 - Arreglo contra la multiplicación de objetos: los objetos que llegan de la sala se registran por lo que realmente quedó en el nivel, no por lo que devuelve el juego.
 
