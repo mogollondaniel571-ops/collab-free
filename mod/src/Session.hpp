@@ -334,6 +334,10 @@ private:
     // objetos quitados por cambios de otros (se limpian del Ctrl+Z)
     std::unordered_set<GameObject*> m_removedForUndo;
 
+    // objetos que ya se quisieron quitar pero el juego los dejó en el nivel: nunca se mandan
+    // como "nuevos" (si no, reaparecen para todos). El número es cuántas veces se reintentó quitarlos.
+    std::unordered_map<GameObject*, int> m_doomed;
+
     // carga por partes
     struct SnapJob {
         matjson::Value snap;

@@ -111,6 +111,7 @@ void Net::hello() {
         Mod::get()->setSavedValue<std::string>("account-key", key);
     }
     body["key"] = key;
+    body["version"] = Mod::get()->getVersion().toVString();
 
     auto req = web::WebRequest();
     req.bodyJSON(body);

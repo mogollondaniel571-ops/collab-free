@@ -89,6 +89,23 @@ function makeClient(accountID, username) {
     return client;
 }
 
+// versión mínima del mod: con versiones mezcladas se multiplican y reaparecen los objetos
+const MIN_VERSION = "1.6.6";
+function versionOk(v) {
+    const p = String(v || "").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10));
+    const m = MIN_VERSION.split(".").map((n) => parseInt(n, 10));
+    if (p.length < 3 || p.some((n) => Number.isNaN(n))) return false;
+    for (let i = 0; i < 3; i++) {
+        if (p[i] > m[i]) return true;
+        if (p[i] < m[i]) return false;
+    }
+    return true;
+}
+function versionError(client) {
+    if (versionOk(client.version)) return null;
+    return `Tu mod está desactualizado (${client.version || "muy viejo"}). Instala la v${MIN_VERSION} o más nueva para entrar a salas.`;
+}
+
 function auth(body) {
     const client = clients.get(String(body.client || ""));
     if (!client || client.token !== body.token) return null;
@@ -318,7 +335,8 @@ const routes = {
             if (c.accountID === accountID) removeClient(c);
         }
         const client = makeClient(accountID, username);
-        log(`hola: ${username} (${accountID})`);
+        client.version = String(body.version || "").slice(0, 16);
+        log(`hola: ${username} (${accountID}) mod ${client.version || "viejo, sin versión"}`);
         // ¿seguía en una sala? vuelve a entrar ("fuera del editor")
         let roomInfo = null;
         for (const room of rooms.values()) {
@@ -354,6 +372,8 @@ const routes = {
     },
 
     "/room/create": (body, client) => {
+        const verErr = versionError(client);
+        if (verErr) { log(`${client.username} rechazado: ${verErr}`); return [400, { error: verErr }]; }
         if (client.roomId && rooms.has(client.roomId)) {
             return [400, { error: "Ya estás en una sala. Sal de ella primero." }];
         }
@@ -424,6 +444,8 @@ const routes = {
     },
 
     "/room/join": (body, client) => {
+        const verErr = versionError(client);
+        if (verErr) { log(`${client.username} rechazado: ${verErr}`); return [400, { error: verErr }]; }
         const room = rooms.get(String(body.roomId || ""));
         if (!room) return [404, { error: "Esa sala ya no existe." }];
         if (!room.allowed.has(client.accountID)) {
@@ -691,6 +713,8 @@ const routes = {
     // el servidor se reinició y la sala se perdió: alguien que estaba en ella la vuelve a crear
     // con su copia guardada. Si llega una copia más nueva, reemplaza a la anterior.
     "/room/revive": (body, client) => {
+        const verErr = versionError(client);
+        if (verErr) { log(`${client.username} rechazado: ${verErr}`); return [400, { error: verErr }]; }
         const roomId = String(body.roomId || "");
         if (!roomId) return [400, { error: "Falta la sala." }];
         const savedAt = Number(body.savedAt) || 0;
@@ -804,7 +828,7 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
 
     if (req.method === "GET" && url.pathname === "/debug") {
-        const online = [...clients.values()].map((c) => `${c.username} ${c.roomId ? "(sala " + c.roomId + ")" : ""}`);
+        const online = [...clients.values()].map((c) => `${c.username} mod ${c.version || "viejo"} ${c.roomId ? "(sala " + c.roomId + ")" : ""}`);
         const roomList = [...rooms.values()].map((r) => ({
             id: r.id,
             nivel: r.levelName,

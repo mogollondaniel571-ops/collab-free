@@ -169,6 +169,7 @@ void Session::registerObject(std::string const& id, GameObject* obj, std::string
 void Session::forgetAllObjects() {
     m_byPtr.clear();
     m_byId.clear();
+    m_doomed.clear();
     m_pending.clear();
     m_outOps.clear();
     m_deferred.clear();
@@ -897,8 +898,15 @@ void Session::scan() {
     size_t chunkEnd = chunkStart + SCAN_CHUNK; // puede pasar de count (se da la vuelta)
 
     size_t index = 0;
+    std::vector<GameObject*> retry;
     for (auto obj : CCArrayExt<GameObject*>(ed->m_objects)) {
         auto it = m_byPtr.find(obj);
+        if (it == m_byPtr.end() && m_doomed.contains(obj)) {
+            // ya se quiso quitar y sigue ahí: no es un objeto tuyo, no se manda a la sala
+            retry.push_back(obj);
+            index++;
+            continue;
+        }
         if (it == m_byPtr.end()) {
             // objeto nuevo puesto por ti
             auto id = this->newObjectId();
@@ -923,6 +931,22 @@ void Session::scan() {
         index++;
     }
     if (!fullScan && count > 0) m_scanCursor = chunkEnd % count;
+
+    // se reintenta quitar los que quedaron (unas pocas veces); si el juego no los quita, solo se ignoran
+    for (auto obj : retry) {
+        auto dm = m_doomed.find(obj);
+        if (dm == m_doomed.end() || dm->second >= 3) continue;
+        dm->second++;
+        ed->removeObject(obj, true);
+    }
+    // los que ya no están en el nivel se olvidan (así un objeto nuevo en la misma dirección no se confunde)
+    if (!m_doomed.empty()) {
+        std::unordered_set<GameObject*> still(retry.begin(), retry.end());
+        for (auto it = m_doomed.begin(); it != m_doomed.end();) {
+            if (still.contains(it->first) && ed->m_objects->containsObject(it->first)) ++it;
+            else it = m_doomed.erase(it);
+        }
+    }
 
     // los que ya no están en el nivel fueron borrados
     std::vector<GameObject*> gone;
@@ -1090,6 +1114,7 @@ void Session::removeLocal(GameObject* obj) {
             ed->removeObject(obj, true);
             if (ed->m_objects && ed->m_objects->count() <= 30000 && ed->m_objects->containsObject(obj)) {
                 log::warn("Collab: el juego no quitó un objeto del nivel (queda sin sincronizar)");
+                m_doomed[obj] = 0;
             }
         }
     }

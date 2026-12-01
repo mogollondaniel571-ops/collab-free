@@ -17,7 +17,7 @@ function assert(cond, msg) {
 }
 
 async function hello(id, name) {
-    const [s, d] = await post("/hello", { accountID: id, username: name });
+    const [s, d] = await post("/hello", { accountID: id, username: name, version: "v1.6.6" });
     assert(s === 200, `hello ${name}`);
     return { ...d, since: 0, accountID: id, name };
 }
@@ -102,6 +102,17 @@ async function poll(c) {
     assert(ev.some((e) => e.type === "voice" && e.d === "f39/fw==" && e.from === c.client), "el amigo recibe la voz");
     [s, d] = await post("/poll", { client: c.client, token: c.token, since: c.since });
     assert(!d.events.some((e) => e.type === "voice"), "quien habla no se oye a sí mismo");
+
+    // mods viejos (sin versión o menor) no pueden entrar a salas
+    {
+        const [s0, d0] = await post("/hello", { accountID: 999001, username: "Viejo" });
+        const old = { client: d0.client, token: d0.token };
+        const [s1, d1] = await post("/room/create", { ...old, levelName: "x", objects: [] });
+        assert(s1 === 400 && String(d1.error).includes("desactualizado"), "un mod sin versión no entra a salas");
+        const [s2, d2] = await post("/hello", { accountID: 999002, username: "Viejo2", version: "v1.6.5" });
+        const [s3] = await post("/room/create", { client: d2.client, token: d2.token, levelName: "x", objects: [] });
+        assert(s3 === 400, "la v1.6.5 tampoco entra");
+    }
 
     // copiar y pegar encima (mismo objeto, misma posición) SÍ se permite
     [s] = await post("/room/ops", { ...auth(b), ops: [{ t: "a", id: "cpA", s: "1,8,2,500,3,500,21,3" }] });

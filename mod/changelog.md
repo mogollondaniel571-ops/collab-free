@@ -1,3 +1,7 @@
+# v1.6.6
+- Los objetos que el mod ya quitó pero el juego dejó en el nivel nunca se vuelven a mandar a la sala como "nuevos" (esto hacía que objetos borrados o movidos reaparecieran para todos).
+- El mod le dice su versión al servidor. El servidor no deja entrar a salas a quien tenga una versión más vieja que la v1.6.6, para que no se mezclen versiones.
+
 # v1.6.5
 - Arreglo de las copias a 2 píxeles: al mover o borrar un objeto de otro jugador, el mod ya no deja el objeto viejo en tu nivel (antes pasaba con objetos fuera de pantalla y luego se mandaba a la sala como "nuevo").
 - El servidor ya no rechaza objetos idénticos (Copy+Paste encima vuelve a funcionar). Solo rechaza "fantasmas": el objeto viejo que otro jugador manda como nuevo justo después de que lo moviste o borraste.
