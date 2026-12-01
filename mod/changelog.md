@@ -1,3 +1,6 @@
+# v1.6.1
+- Arreglo contra duplicación de objetos: al entrar o volver a abrir el nivel de la sala, todo lo que sobra de tu copia local se quita de forma más segura, y ya no se deja ningún objeto de más sin asociar a la sala.
+
 # v1.6.0
 - Chat de voz en la sala: hablas y escuchas a tus amigos mientras editan. El micrófono está abierto por defecto y Shift derecho lo silencia o lo activa (también el botón MIC arriba a la derecha).
 - Un puntito verde junto al cursor de quien está hablando.

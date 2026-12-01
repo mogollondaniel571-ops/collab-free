@@ -1031,6 +1031,10 @@ GameObject* Session::createLocal(std::string const& id, std::string const& str) 
     auto arr = ed->createObjectsFromString(str, true, true);
     if (!arr || arr->count() == 0) return nullptr;
     auto obj = static_cast<GameObject*>(arr->objectAtIndex(0));
+    // si por algún motivo se crearon objetos de más, no se dejan sueltos (se duplicarían)
+    for (int i = (int)arr->count() - 1; i >= 1; i--) {
+        ed->removeObject(static_cast<GameObject*>(arr->objectAtIndex(i)), true);
+    }
     this->registerObject(id, obj, this->saveString(obj));
     return obj;
 }
@@ -2087,7 +2091,6 @@ bool Session::stepSnapshot() {
         size_t end = std::min(job.local.size(), job.index + LOAD_CHUNK);
         for (; job.index < end; job.index++) {
             auto obj = job.local[job.index].data();
-            if (!obj->getParent()) continue; // lo borraste mientras cargaba
             if (!m_byPtr.contains(obj)) job.untracked.emplace(this->saveString(obj), obj);
         }
         if (job.index >= job.local.size()) {
@@ -2138,11 +2141,26 @@ bool Session::stepSnapshot() {
             if (!job.keep.contains(id)) remove.push_back(obj.data());
         }
         if (job.removeUntracked) {
+            // lo que sobra de tu copia local (que ya vino de la sala) se quita: si no, se
+            // mandaría como "nuevo" y todo se duplicaría
+            std::unordered_set<GameObject*> inLevel;
+            if (ed->m_objects) {
+                for (auto obj : CCArrayExt<GameObject*>(ed->m_objects)) inLevel.insert(obj);
+            }
             for (auto& [str, obj] : job.untracked) {
-                if (obj->getParent()) remove.push_back(obj);
+                if (inLevel.contains(obj)) remove.push_back(obj);
+            }
+            // y cualquier otro objeto del nivel que no quedó asociado a la sala
+            std::unordered_set<GameObject*> already(remove.begin(), remove.end());
+            for (auto obj : inLevel) {
+                if (!m_byPtr.contains(obj) && !already.contains(obj)) remove.push_back(obj);
             }
         }
         for (auto obj : remove) this->removeLocal(obj);
+        if (ed->m_objects) {
+            log::info("Collab: sala cargada, {} objetos en el nivel ({} en la sala)",
+                (size_t)ed->m_objects->count(), m_byId.size());
+        }
         this->purgeUndo();
         m_pending.clear();
         m_outOps.clear();
