@@ -1080,13 +1080,17 @@ void Session::removeLocal(GameObject* obj) {
     if (ed) {
         // si el objeto ya no está en el nivel (lo borraste tú justo antes), quitarlo otra vez
         // hace que el juego se cierre: solo se olvida
-        bool inLevel = obj->getParent() != nullptr
-            && (!ed->m_objects || ed->m_objects->count() > 30000 || ed->m_objects->containsObject(obj));
+        // (no se usa getParent: los objetos fuera de pantalla no lo tienen y se quedaban sin
+        // borrar, y luego se mandaban a la sala como "nuevos" en su posición vieja)
+        bool inLevel = !ed->m_objects || ed->m_objects->count() > 30000 || ed->m_objects->containsObject(obj);
         if (inLevel) {
             if (auto ui = ed->m_editorUI) {
                 if (isSelectedLocally(ed, obj)) ui->deselectObject(obj);
             }
             ed->removeObject(obj, true);
+            if (ed->m_objects && ed->m_objects->count() <= 30000 && ed->m_objects->containsObject(obj)) {
+                log::warn("Collab: el juego no quitó un objeto del nivel (queda sin sincronizar)");
+            }
         }
     }
     // se guarda un rato por si alguna ventana todavía lo usa

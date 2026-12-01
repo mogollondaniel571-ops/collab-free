@@ -131,6 +131,56 @@ function authorStat(room, name) {
     return st;
 }
 
+// "casi duplicado": mismo objeto con todo igual menos la posición (x, y) a menos de NEAR unidades.
+// Es lo que pasa cuando un objeto viejo se queda en el nivel de alguien y se manda otra vez.
+const NEAR = 4;
+function nearParts(str) {
+    const p = str.split(",");
+    let x = null, y = null;
+    const rest = [];
+    for (let i = 0; i + 1 < p.length; i += 2) {
+        if (p[i] === "2") x = parseFloat(p[i + 1]);
+        else if (p[i] === "3") y = parseFloat(p[i + 1]);
+        else rest.push(p[i], p[i + 1]);
+    }
+    if (x === null || y === null || Number.isNaN(x) || Number.isNaN(y)) return null;
+    return { key: rest.join(","), x, y };
+}
+function nearIndex(room) {
+    if (!room._ni) {
+        room._ni = new Map(); // key -> Map(id -> [x, y])
+        room._nk = new Map(); // id -> key
+        for (const [id, str] of room.objects) nearSet(room, id, str);
+    }
+    return room._ni;
+}
+function nearDel(room, id) {
+    const k = room._nk.get(id);
+    if (k === undefined) return;
+    const m = room._ni.get(k);
+    if (m) { m.delete(id); if (!m.size) room._ni.delete(k); }
+    room._nk.delete(id);
+}
+function nearSet(room, id, str) {
+    nearDel(room, id);
+    const np = nearParts(str || "");
+    if (!np) return;
+    let m = room._ni.get(np.key);
+    if (!m) { m = new Map(); room._ni.set(np.key, m); }
+    m.set(id, [np.x, np.y]);
+    room._nk.set(id, np.key);
+}
+function nearDup(room, id, str) {
+    const np = nearParts(str || "");
+    if (!np) return false;
+    const m = room._ni.get(np.key);
+    if (!m) return false;
+    for (const [oid, [x, y]] of m) {
+        if (oid !== id && Math.abs(x - np.x) < NEAR && Math.abs(y - np.y) < NEAR) return true;
+    }
+    return false;
+}
+
 function pushEvent(client, event) {
     // la voz no se guarda si el jugador va muy atrasado: se pierde un pedacito y ya
     if (event.type === "voice" && client.queue.length > 400) return;
@@ -338,7 +388,7 @@ const routes = {
         for (const [id, str] of body.objects || []) {
             room.objects.set(String(id), String(str));
         }
-        room._si = null;
+        room._si = null; room._ni = null;
         rooms.set(room.id, room);
         client.roomId = room.id;
         log(`sala ${room.id} creada por ${client.username} (${room.objects.size} objetos)`);
@@ -430,9 +480,11 @@ const routes = {
         const ops = [];
         const dups = [];
         const si = strIndex(room);
+        nearIndex(room);
         const incoming = (body.ops || []).filter((o) => o && o.t === "a").length;
         let allowedAdds = incoming ? takeTokens(client, incoming) : 0;
         let flood = 0;
+        let near = 0;
         let added = 0;
         if (!room.authors) room.authors = new Map();
         for (const op of body.ops || []) {
@@ -451,6 +503,11 @@ const routes = {
                         dups.push(id);
                         continue;
                     }
+                    if (nearDup(room, id, str)) {
+                        dups.push(id);
+                        near++;
+                        continue;
+                    }
                 }
                 if (old !== undefined && si.get(old) === id) si.delete(old);
                 if (op.t === "a" && old === undefined) {
@@ -458,12 +515,14 @@ const routes = {
                     added++;
                 }
                 room.objects.set(id, str);
+                nearSet(room, id, str);
                 if (!si.has(str)) si.set(str, id);
                 ops.push({ t: op.t, id, s: str });
             } else if (op.t === "d") {
                 const old = room.objects.get(id);
                 if (old !== undefined && si.get(old) === id) si.delete(old);
                 room.objects.delete(id);
+                nearDel(room, id);
                 ops.push({ t: "d", id });
             } else if (op.t === "h") {
                 // ajustes del nivel (colores, canción...)
@@ -492,7 +551,7 @@ const routes = {
             log(`sala ${room.id}: BLOQUEADOS ${flood} objetos nuevos de ${client.username} (demasiados seguidos, posible bug de su mod)`);
         }
         if (dups.length - flood > 0) {
-            log(`sala ${room.id}: ${dups.length - flood} objetos duplicados rechazados (de ${client.username})`);
+            log(`sala ${room.id}: ${dups.length - flood} objetos duplicados rechazados (de ${client.username})${near ? ` [${near} casi iguales, a pocos píxeles]` : ""}`);
         }
         if (dups.length) pushEvent(client, { type: "dup", ids: dups });
         return [200, { ok: true }];
@@ -666,7 +725,7 @@ const routes = {
                 room.meta = String(body.meta || room.meta);
                 room.objects = new Map();
                 for (const [id, str] of body.objects || []) room.objects.set(String(id), String(str));
-                room._si = null;
+                room._si = null; room._ni = null;
                 room.savedAt = savedAt;
                 broadcast(room, { type: "resync" }, client.id);
                 log(`sala ${roomId} actualizada con una copia más nueva de ${client.username}`);
@@ -693,7 +752,7 @@ const routes = {
                 emptySince: null,
             };
             for (const [id, str] of body.objects || []) room.objects.set(String(id), String(str));
-            room._si = null;
+            room._si = null; room._ni = null;
             rooms.set(roomId, room);
             log(`sala ${roomId} revivida por ${client.username} (${room.objects.size} objetos)`);
             // los que ya están conectados y eran de la sala vuelven solos

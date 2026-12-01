@@ -117,6 +117,21 @@ async function poll(c) {
     ev = await poll(b);
     assert(ev.some((e) => e.type === "ops" && e.ops.some((o) => o.id === "dupC")), "uno distinto sí pasa");
 
+    // casi duplicado: igual pero 2 unidades corrido -> se rechaza; 10 unidades corrido -> pasa
+    [s] = await post("/room/ops", { ...auth(b), ops: [{ t: "a", id: "nearA", s: "1,8,2,500,3,500,21,3" }] });
+    await poll(c);
+    [s] = await post("/room/ops", { ...auth(c), ops: [{ t: "a", id: "nearB", s: "1,8,2,502,3,500,21,3" }] });
+    ev = await poll(c);
+    if (!ev.some((e) => e.type === "dup")) ev = ev.concat(await poll(c));
+    assert(ev.some((e) => e.type === "dup" && e.ids.includes("nearB")), "una copia a 2 unidades se rechaza");
+    [s] = await post("/room/ops", { ...auth(c), ops: [{ t: "a", id: "nearC", s: "1,8,2,520,3,500,21,3" }] });
+    ev = await poll(b);
+    assert(ev.some((e) => e.type === "ops" && e.ops.some((o) => o.id === "nearC")), "a 20 unidades sí pasa");
+    // mover el original un poco no es copia
+    [s] = await post("/room/ops", { ...auth(b), ops: [{ t: "m", id: "nearA", s: "1,8,2,502,3,500,21,3" }] });
+    ev = await poll(c);
+    assert(ev.some((e) => e.type === "ops" && e.ops.some((o) => o.id === "nearA")), "mover un objeto sigue permitido");
+
     // seguridad: un lote grande (pegar) pasa, una inundación se bloquea solo a quien la manda
     const mk = (p, n, k = 999) => Array.from({ length: n }, (_, i) => ({ t: "a", id: p + i, s: `1,${i + 1},2,${i * 30},3,${k}` }));
     await poll(b); await poll(c);
