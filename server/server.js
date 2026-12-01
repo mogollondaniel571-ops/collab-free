@@ -97,6 +97,8 @@ function auth(body) {
 }
 
 function pushEvent(client, event) {
+    // la voz no se guarda si el jugador va muy atrasado: se pierde un pedacito y ya
+    if (event.type === "voice" && client.queue.length > 400) return;
     // cursores y cubos se fusionan: solo importa la última posición
     if (event.type === "cursor" || event.type === "player") {
         for (let i = client.queue.length - 1; i >= 0; i--) {
@@ -468,6 +470,18 @@ const routes = {
         room.chat.push(msg);
         if (room.chat.length > 60) room.chat.shift();
         broadcast(room, { type: "chat", ...msg });
+        return [200, { ok: true }];
+    },
+
+    // chat de voz: un pedacito de audio (µ-law 16 kHz en base64) que se reparte a los demás de la sala
+    "/room/voice": (body, client) => {
+        const room = rooms.get(client.roomId);
+        if (!room) return [400, { error: "No estás en una sala." }];
+        const d = typeof body.d === "string" ? body.d : "";
+        if (d.length === 0 || d.length > 12000 || !/^[A-Za-z0-9+/=]+$/.test(d)) {
+            return [400, { error: "Audio inválido." }];
+        }
+        broadcast(room, { type: "voice", from: client.id, n: Number(body.n) || 0, d }, client.id);
         return [200, { ok: true }];
     },
 

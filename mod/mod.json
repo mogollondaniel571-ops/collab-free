@@ -6,7 +6,7 @@
 	},
 	"id": "daniel.collab-free",
 	"name": "Collab Free",
-	"version": "v1.5.1",
+	"version": "v1.6.0",
 	"developer": "Daniel",
 	"description": "Edita un nivel con hasta 5 amigos en tiempo real, gratis.",
 	"settings": {
@@ -33,6 +33,23 @@
 			"name": "Noclip",
 			"description": "No mueres al chocar. Solo funciona en tus propios niveles del editor (en niveles online no hace nada).",
 			"default": false
+		},
+		"voice-enabled": {
+			"type": "bool",
+			"name": "Chat de voz",
+			"description": "Habla y escucha a los de tu sala mientras editan. Shift derecho silencia o activa tu micrófono. Windows te pedirá permiso para usar el micrófono la primera vez.",
+			"default": true
+		},
+		"voice-volume": {
+			"type": "float",
+			"name": "Volumen de la voz",
+			"description": "Cuánto oyes a tus amigos (1 = normal).",
+			"default": 1.0,
+			"min": 0.0,
+			"max": 2.0,
+			"control": {
+				"slider": true
+			}
 		}
 	}
 }

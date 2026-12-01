@@ -92,6 +92,17 @@ async function poll(c) {
     ev = await p;
     assert(ev.some((e) => e.type === "invite") && Date.now() - t0 < 5000, "long poll se despierta al instante");
 
+    // voz: lo que manda uno llega a los demás pero no a él mismo
+    ev = await poll(b); // limpia lo pendiente
+    [s, d] = await post("/room/voice", { ...auth(c), n: 1, d: "f39/fw==" });
+    assert(s === 200, "voz aceptada");
+    [s] = await post("/room/voice", { ...auth(c), n: 2, d: "<malo>" });
+    assert(s === 400, "voz inválida se rechaza");
+    ev = await poll(b);
+    assert(ev.some((e) => e.type === "voice" && e.d === "f39/fw==" && e.from === c.client), "el amigo recibe la voz");
+    [s, d] = await post("/poll", { client: c.client, token: c.token, since: c.since });
+    assert(!d.events.some((e) => e.type === "voice"), "quien habla no se oye a sí mismo");
+
     console.log("\nTodo bien ✔");
     process.exit(0);
 })();

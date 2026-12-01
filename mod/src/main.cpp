@@ -20,6 +20,7 @@
 #include "InvitePopup.hpp"
 #include "Invites.hpp"
 #include "RoomUI.hpp"
+#include "Voice.hpp"
 
 using namespace geode::prelude;
 using namespace collab;
@@ -61,6 +62,7 @@ class $modify(CollabEditorUI, EditorUI) {
         CCMenuItemSpriteExtra* button = nullptr;
         CCMenuItemSpriteExtra* chat = nullptr;
         CCMenuItemSpriteExtra* ping = nullptr;
+        CCMenuItemSpriteExtra* mic = nullptr;
         CCLabelBMFont* badge = nullptr;
         CCLabelBMFont* loading = nullptr;
     };
@@ -108,6 +110,21 @@ class $modify(CollabEditorUI, EditorUI) {
         pingBtn->setPosition({winSize.width - 167.f, winSize.height - 22.f});
         menu->addChild(pingBtn);
 
+        // micrófono: silenciar / activar (también con Shift derecho)
+        auto micLabel = CCLabelBMFont::create("MIC", "bigFont.fnt");
+        auto micSpr = CCSprite::createWithSpriteFrameName("GJ_button_02.png");
+        if (micSpr) {
+            micSpr->setScale(0.42f);
+            micLabel->setScale(0.55f);
+            micLabel->setPosition(micSpr->getContentSize() / 2);
+            micSpr->addChild(micLabel);
+        }
+        CCNode* micNode = micSpr ? static_cast<CCNode*>(micSpr) : static_cast<CCNode*>(micLabel);
+        auto micBtn = CCMenuItemSpriteExtra::create(micNode, this, menu_selector(CollabEditorUI::onCollabMic));
+        micBtn->setID("collab-mic"_spr);
+        micBtn->setPosition({winSize.width - 197.f, winSize.height - 22.f});
+        menu->addChild(micBtn);
+
         auto loading = CCLabelBMFont::create("", "goldFont.fnt");
         loading->setScale(0.45f);
         loading->setPosition({winSize.width / 2, winSize.height - 60.f});
@@ -117,10 +134,11 @@ class $modify(CollabEditorUI, EditorUI) {
         m_fields->button = btn;
         m_fields->chat = chatBtn;
         m_fields->ping = pingBtn;
+        m_fields->mic = micBtn;
         m_fields->badge = badge;
         m_fields->loading = loading;
 
-        this->schedule(schedule_selector(CollabEditorUI::updateCollabButton), 0.5f);
+        this->schedule(schedule_selector(CollabEditorUI::updateCollabButton), 0.2f);
         return true;
     }
 
@@ -135,6 +153,17 @@ class $modify(CollabEditorUI, EditorUI) {
         spr->setColor(active ? ccColor3B{120, 255, 140} : ccColor3B{255, 255, 255});
         if (m_fields->chat) m_fields->chat->setVisible(active);
         if (m_fields->ping) m_fields->ping->setVisible(active && !s.isViewer());
+        if (m_fields->mic) {
+            bool voiceOn = active && Mod::get()->getSettingValue<bool>("voice-enabled");
+            m_fields->mic->setVisible(voiceOn);
+            if (auto micSpr = typeinfo_cast<CCSprite*>(m_fields->mic->getNormalImage())) {
+                auto& v = Voice::get();
+                // rojo = silenciado, verde = hablando, blanco = micrófono abierto, gris = sin micrófono
+                micSpr->setColor(v.muted() ? ccColor3B{255, 90, 90}
+                    : v.selfSpeaking() ? ccColor3B{110, 255, 130}
+                    : v.micOk() ? ccColor3B{255, 255, 255} : ccColor3B{130, 130, 130});
+            }
+        }
         if (m_fields->badge) {
             int unread = s.unreadChat();
             m_fields->badge->setString(unread > 0 ? fmt::format("{}", std::min(unread, 99)).c_str() : "");
@@ -147,6 +176,10 @@ class $modify(CollabEditorUI, EditorUI) {
 
     void onCollabChat(CCObject*) {
         if (auto popup = ChatPopup::create()) popup->show();
+    }
+
+    void onCollabMic(CCObject*) {
+        Voice::get().toggleMute();
     }
 
     void onCollabPing(CCObject*) {

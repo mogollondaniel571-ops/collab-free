@@ -1,4 +1,5 @@
 #include "Session.hpp"
+#include "Voice.hpp"
 #include "Net.hpp"
 #include "Invites.hpp"
 
@@ -734,6 +735,9 @@ void Session::onEvent(matjson::Value const& ev) {
             notify(fmt::format("{}: {}", msg.username, msg.text));
         }
     }
+    else if (type == "voice") {
+        Voice::get().onVoiceEvent(jstr(ev, "from"), jstr(ev, "d"));
+    }
     else if (type == "ping") {
         ChatMsg msg;
         msg.from = jstr(ev, "from");
@@ -1346,6 +1350,13 @@ static CCNode* makeCursorNode(std::string const& name, ccColor3B color) {
     label->setColor(color);
     node->addChild(label);
 
+    // puntito verde: está hablando
+    auto talk = CCDrawNode::create();
+    talk->drawDot(ccp(-7, -4), 5.f, ccc4f(0.25f, 1.f, 0.4f, 1.f));
+    talk->setTag(7701);
+    talk->setVisible(false);
+    node->addChild(talk);
+
     node->setZOrder(100000);
     node->setVisible(false);
     return node;
@@ -1654,6 +1665,17 @@ void Session::refreshInbox() {
 void Session::tick(float dt) {
     if (!m_initialized) return;
     m_clock += dt;
+
+    // chat de voz: solo mientras estás en una sala
+    if (m_active) {
+        Voice::get().tick(dt);
+        for (auto& [id, m] : m_members) {
+            if (!m.cursor) continue;
+            if (auto dot = m.cursor->getChildByTag(7701)) dot->setVisible(Voice::get().isSpeaking(id));
+        }
+    } else {
+        Voice::get().stop(dt);
+    }
     this->updateInviteAlert(dt);
 
     // los objetos borrados se sueltan después de un rato

@@ -1,3 +1,9 @@
+# v1.6.0
+- Chat de voz en la sala: hablas y escuchas a tus amigos mientras editan. El micrófono está abierto por defecto y Shift derecho lo silencia o lo activa (también el botón MIC arriba a la derecha).
+- Un puntito verde junto al cursor de quien está hablando.
+- Ajustes: activar/desactivar la voz y volumen.
+- Solo manda audio cuando hablas, así gasta muy poco internet.
+
 # v1.5.1
 - Actualizado a Geode v6.0.0 (la versión oficial para Geometry Dash 2.2091). El instalador ahora baja esa.
 - Quitadas las hitboxes y el rastro. El noclip se queda.
