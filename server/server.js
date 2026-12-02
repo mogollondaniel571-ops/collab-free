@@ -11,6 +11,7 @@ const MAX_MEMBERS = 6;
 const POLL_TIMEOUT_MS = 25000;      // cuánto espera una petición de /poll
 const CLIENT_TIMEOUT_MS = 90000;    // si un jugador no pregunta en 90 s, se le saca
 const ROOM_EMPTY_TTL_MS = 10 * 60000;      // sala vacía y sin nadie por volver: 10 min
+const RETURN_WINDOW_MS = 5 * 60000;     // si cierras el juego, solo vuelves solo a tu sala si reabres en 5 min
 const ROOM_RETURN_TTL_MS = 24 * 3600000;   // sala con gente "por volver": hasta 24 h (mientras el servidor esté prendido)
 const MAX_BODY = 60 * 1024 * 1024;  // 60 MB (niveles grandes)
 const MAX_QUEUE = 20000;            // eventos pendientes por jugador
@@ -241,9 +242,23 @@ function dropAcked(client, since) {
 }
 
 // explicit = salió con el botón; si no, se desconectó y vuelve al abrir el juego
+// al crear o entrar a otra sala, se sale de la anterior solo
+function leaveOldRoom(client, newRoomId) {
+    if (!client.roomId || client.roomId === newRoomId) return;
+    const old = rooms.get(client.roomId);
+    if (!old) { client.roomId = null; return; }
+    old.returning.delete(client.accountID);
+    log(`${client.username} salió solo de la sala ${old.id} para entrar a otra`);
+    leaveRoom(client);
+}
+
 function removeClient(client, explicit = false) {
     const room = rooms.get(client.roomId);
-    if (room && !explicit) room.returning.add(client.accountID);
+    if (room && !explicit) {
+        room.returning.add(client.accountID);
+        if (!room.returningAt) room.returningAt = new Map();
+        room.returningAt.set(client.accountID, now());
+    }
     leaveRoom(client, !explicit);
     if (client.waiter) {
         clearTimeout(client.waiter.timer);
@@ -385,9 +400,7 @@ const routes = {
     "/room/create": (body, client) => {
         const verErr = versionError(client);
         if (verErr) { log(`${client.username} rechazado: ${verErr}`); return [400, { error: verErr }]; }
-        if (client.roomId && rooms.has(client.roomId)) {
-            return [400, { error: "Ya estás en una sala. Sal de ella primero." }];
-        }
+        leaveOldRoom(client, null);
         const room = {
             id: newId(4),
             levelName: String(body.levelName || "Nivel").slice(0, 40),
@@ -465,9 +478,7 @@ const routes = {
         if (!room.members.has(client.id) && room.members.size >= MAX_MEMBERS) {
             return [400, { error: "La sala está llena (máximo 6)." }];
         }
-        if (client.roomId && client.roomId !== room.id && rooms.has(client.roomId)) {
-            return [400, { error: "Ya estás en otra sala. Sal de ella primero." }];
-        }
+        leaveOldRoom(client, room.id);
         room.returning.delete(client.accountID);
         removeInvite(client.accountID, room.id);
         room.members.add(client.id);
@@ -754,9 +765,7 @@ const routes = {
         const roomId = String(body.roomId || "");
         if (!roomId) return [400, { error: "Falta la sala." }];
         const savedAt = Number(body.savedAt) || 0;
-        if (client.roomId && client.roomId !== roomId && rooms.has(client.roomId)) {
-            return [400, { error: "Ya estás en otra sala." }];
-        }
+        leaveOldRoom(client, roomId);
         let room = rooms.get(roomId);
         const allowed = (Array.isArray(body.allowed) ? body.allowed : []).map(Number).filter((n) => n > 0);
         if (room) {
@@ -967,6 +976,16 @@ setInterval(() => {
     for (const client of [...clients.values()]) {
         if (!client.waiter && t - client.lastSeen > CLIENT_TIMEOUT_MS) {
             removeClient(client);
+        }
+    }
+    for (const room of rooms.values()) {
+        if (!room.returningAt) continue;
+        for (const [acc, at] of [...room.returningAt]) {
+            if (!room.returning.has(acc)) { room.returningAt.delete(acc); continue; }
+            if (t - at > RETURN_WINDOW_MS) {
+                room.returning.delete(acc);
+                room.returningAt.delete(acc);
+            }
         }
     }
     for (const [id, room] of rooms) {

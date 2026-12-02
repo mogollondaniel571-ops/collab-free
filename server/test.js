@@ -179,6 +179,16 @@ async function poll(c) {
     const dbg = await (await fetch(BASE + "/debug")).json();
     assert(JSON.stringify(dbg.salas).includes("rechazados"), "el /debug muestra el autor y sus rechazados");
 
+    // al crear otra sala se sale de la vieja solo
+    {
+        const x = await hello(777001, "Cambiador");
+        const ax = { client: x.client, token: x.token };
+        let [s1, d1] = await post("/room/create", { ...ax, levelName: "uno", objects: [] });
+        assert(s1 === 200 && d1.roomId, "crea la primera sala");
+        let [s2, d2] = await post("/room/create", { ...ax, levelName: "dos", objects: [] });
+        assert(s2 === 200 && d2.roomId && d2.roomId !== d1.roomId, "crear otra sala ya no da error: sale de la vieja solo");
+    }
+
     console.log("\nTodo bien ✔");
     process.exit(0);
 })();
