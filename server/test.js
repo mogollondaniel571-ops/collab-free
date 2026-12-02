@@ -17,7 +17,7 @@ function assert(cond, msg) {
 }
 
 async function hello(id, name) {
-    const [s, d] = await post("/hello", { accountID: id, username: name, version: "v1.6.6" });
+    const [s, d] = await post("/hello", { accountID: id, username: name, version: "v1.7.0" });
     assert(s === 200, `hello ${name}`);
     return { ...d, since: 0, accountID: id, name };
 }
@@ -136,6 +136,27 @@ async function poll(c) {
     [s] = await post("/room/ops", { ...auth(b), ops: [{ t: "m", id: "undoA", s: "1,8,2,505,3,500,21,3" }] });
     ev = await poll(c);
     assert(ev.some((e) => e.type === "ops" && e.ops.some((o) => o.id === "undoA")), "mover un objeto sigue permitido");
+
+    // bloqueos: lo que b tiene seleccionado, c no lo puede seleccionar ni cambiar
+    [s] = await post("/room/ops", { ...auth(b), ops: [{ t: "a", id: "lockA", s: "1,9,2,900,3,900,21,5" }] });
+    await poll(c); await poll(b);
+    [s] = await post("/room/select", { ...auth(b), ids: ["lockA"] });
+    [s] = await post("/room/select", { ...auth(c), ids: ["lockA"] });
+    ev = await poll(c);
+    if (!ev.some((e) => e.type === "denied")) ev = ev.concat(await poll(c));
+    assert(ev.some((e) => e.type === "denied" && e.ids.includes("lockA")), "c no puede seleccionar lo que b usa");
+    [s] = await post("/room/ops", { ...auth(c), ops: [{ t: "m", id: "lockA", s: "1,9,2,950,3,900,21,5" }] });
+    ev = await poll(b);
+    assert(!ev.some((e) => e.type === "ops" && e.ops.some((o) => o.id === "lockA")), "c no puede mover lo que b usa");
+    [s] = await post("/room/ops", { ...auth(b), ops: [{ t: "m", id: "lockA", s: "1,9,2,960,3,900,21,5" }] });
+    ev = await poll(c);
+    assert(ev.some((e) => e.type === "ops" && e.ops.some((o) => o.id === "lockA" && o.s.includes("960"))), "b sí puede mover lo suyo");
+    [s] = await post("/room/select", { ...auth(b), ids: [] });
+    [s] = await post("/room/select", { ...auth(c), ids: ["lockA"] });
+    ev = await poll(c);
+    assert(!ev.some((e) => e.type === "denied"), "al soltar, c ya lo puede seleccionar");
+    [s] = await post("/room/select", { ...auth(c), ids: [] });
+    await poll(b);
 
     // seguridad: un lote grande (pegar) pasa, una inundación se bloquea solo a quien la manda
     const mk = (p, n, k = 999) => Array.from({ length: n }, (_, i) => ({ t: "a", id: p + i, s: `1,${i + 1},2,${i * 30},3,${k}` }));

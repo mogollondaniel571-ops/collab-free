@@ -496,6 +496,7 @@ void Session::clearMemberNodes() {
         if (m.cursor) m.cursor->removeFromParent();
         if (m.ghost) m.ghost->removeFromParent();
         if (m.selDraw) m.selDraw->removeFromParent();
+        if (m.selLabel) m.selLabel->removeFromParent();
         m.hasCursor = false;
         m.ghostOn = false;
     }
@@ -565,8 +566,10 @@ bool Session::onEditorCreated(LevelEditorLayer* editor, GJGameLevel* level) {
 void Session::beforeEditorExit(LevelEditorLayer* editor) {
     if (!m_active || editor != m_editor || m_waitingSnapshot || m_snapshotToApply) return;
     if (this->isPlaytesting()) return;
-    // lo último que cambiaste se manda ya, sin esperar
+    // lo último que cambiaste se manda ya, sin esperar (también lo que tenías seleccionado)
+    m_flushHeld = true;
     this->scan();
+    m_flushHeld = false;
     m_settingsTimer = SETTINGS_INTERVAL;
     this->checkSettings(0.f);
     if (!m_outOps.empty() && Net::get().isReady()) {
@@ -776,6 +779,18 @@ void Session::onEvent(matjson::Value const& ev) {
             }
         }
     }
+    else if (type == "denied") {
+        // el servidor dice que otra persona ya estaba usando eso: se te quita de la selección
+        auto ed = this->editor();
+        for (auto const& v : jarr(ev, "ids")) {
+            auto it = m_byId.find(v.asString().unwrapOr(""));
+            if (it == m_byId.end() || !ed || !ed->m_editorUI) continue;
+            ed->m_editorUI->deselectObject(it->second);
+        }
+        auto by = jstr(ev, "by");
+        notify(by.empty() ? std::string("Otra persona está usando eso")
+                          : fmt::format("{} está usando eso", by), NotificationIcon::Warning);
+    }
     else if (type == "owner") {
         auto owner = jstr(ev, "owner");
         m_ownerId = owner;
@@ -886,6 +901,7 @@ void Session::scan() {
             for (auto obj : CCArrayExt<GameObject*>(ui->m_selectedObjects)) selected.insert(obj);
         }
     }
+    if (m_flushHeld) selected.clear();
     this->updateSelection(selected);
     if (m_viewer) {
         this->viewerCheck(selected);
@@ -916,6 +932,11 @@ void Session::scan() {
         }
         else {
             it->second.seen = m_scanTick;
+            if (selected.contains(obj)) {
+                // lo tienes seleccionado ("en uso"): los cambios se mandan cuando lo sueltes
+                index++;
+                continue;
+            }
             bool inChunk = fullScan
                 || (index >= chunkStart && index < chunkEnd)
                 || (chunkEnd > count && index < chunkEnd - count);
@@ -931,6 +952,19 @@ void Session::scan() {
         index++;
     }
     if (!fullScan && count > 0) m_scanCursor = chunkEnd % count;
+
+    // lo que acabas de soltar: se manda ya lo que cambiaste
+    for (auto obj : m_prevSelected) {
+        if (selected.contains(obj)) continue;
+        auto it = m_byPtr.find(obj);
+        if (it == m_byPtr.end() || it->second.seen != m_scanTick) continue;
+        auto str = this->saveString(obj);
+        if (str != it->second.str) {
+            it->second.str = str;
+            this->queueOp('m', it->second.id, &str);
+        }
+    }
+    m_prevSelected = selected;
 
     // se reintenta quitar los que quedaron (unas pocas veces); si el juego no los quita, solo se ignoran
     for (auto obj : retry) {
@@ -1000,6 +1034,7 @@ void Session::scanHotTriggers(float dt) {
     for (auto obj : m_hotObjects) {
         auto it = m_byPtr.find(obj);
         if (it == m_byPtr.end()) continue;
+        if (m_prevSelected.contains(obj)) continue; // en uso: se manda al soltarlo
         auto str = this->saveString(obj);
         if (str != it->second.str) {
             it->second.str = str;
@@ -1450,6 +1485,7 @@ void Session::removeMember(std::string const& clientId) {
     if (it->second.cursor) it->second.cursor->removeFromParent();
     if (it->second.ghost) it->second.ghost->removeFromParent();
     if (it->second.selDraw) it->second.selDraw->removeFromParent();
+    if (it->second.selLabel) it->second.selLabel->removeFromParent();
     m_members.erase(it);
 }
 
@@ -2344,8 +2380,40 @@ void Session::purgeUndo() {
 // ------------------------------------------------------------------ selección de cada uno
 
 void Session::updateSelection(std::unordered_set<GameObject*> const& selected) {
+    // lo que otra persona está usando no se puede seleccionar: se te quita de la selección
+    std::unordered_set<GameObject*> dropped;
+    {
+        std::unordered_map<std::string, Member*> owners;
+        for (auto& [cid, m] : m_members) {
+            if (cid == Net::get().clientId() || m.selected.empty()) continue;
+            for (auto const& id : m.selected) owners.emplace(id, &m);
+        }
+        if (!owners.empty()) {
+            Member* who = nullptr;
+            for (auto obj : selected) {
+                auto it = m_byPtr.find(obj);
+                if (it == m_byPtr.end()) continue;
+                auto o = owners.find(it->second.id);
+                if (o == owners.end()) continue;
+                dropped.insert(obj);
+                who = o->second;
+            }
+            if (!dropped.empty()) {
+                auto ed = this->editor();
+                if (ed && ed->m_editorUI) {
+                    for (auto obj : dropped) ed->m_editorUI->deselectObject(obj);
+                }
+                if (who && m_conflictCooldown <= 0.f) {
+                    m_conflictCooldown = 3.f;
+                    notify(fmt::format("{} está usando eso", who->username), NotificationIcon::Warning);
+                }
+            }
+        }
+    }
+
     std::vector<std::string> ids;
     for (auto obj : selected) {
+        if (dropped.contains(obj)) continue;
         auto it = m_byPtr.find(obj);
         if (it != m_byPtr.end()) ids.push_back(it->second.id);
         if (ids.size() >= MAX_SELECTION_SENT) break;
@@ -2356,20 +2424,6 @@ void Session::updateSelection(std::unordered_set<GameObject*> const& selected) {
     if (sig == m_selSig) return;
     m_selSig = sig;
 
-    // ¿alguien más tiene seleccionado lo mismo?
-    if (!ids.empty() && m_conflictCooldown <= 0.f) {
-        std::unordered_set<std::string> mine(ids.begin(), ids.end());
-        for (auto const& [cid, m] : m_members) {
-            if (cid == Net::get().clientId() || m.state != "edit") continue;
-            bool overlap = std::any_of(m.selected.begin(), m.selected.end(),
-                [&](std::string const& id) { return mine.contains(id); });
-            if (overlap) {
-                m_conflictCooldown = 6.f;
-                notify(fmt::format("{} también tiene seleccionado eso", m.username), NotificationIcon::Warning);
-                break;
-            }
-        }
-    }
     m_selPending = std::move(ids);
 }
 
@@ -2405,6 +2459,7 @@ void Session::drawSelections(float dt) {
         if (cid == Net::get().clientId()) continue;
         if (m.selected.empty() || m.state != "edit") {
             if (m.selDraw) m.selDraw->clear();
+            if (m.selLabel) m.selLabel->setVisible(false);
             continue;
         }
         if (!m.selDraw) {
@@ -2417,9 +2472,12 @@ void Session::drawSelections(float dt) {
         }
         m.selDraw->clear();
         auto c = m.color;
-        ccColor4F fill = { c.r / 255.f, c.g / 255.f, c.b / 255.f, 0.12f };
-        ccColor4F border = { c.r / 255.f, c.g / 255.f, c.b / 255.f, 0.95f };
+        // sin capa de color: solo un borde fino y, debajo, "En uso" con su nombre
+        ccColor4F fill = { 0.f, 0.f, 0.f, 0.f };
+        ccColor4F border = { c.r / 255.f, c.g / 255.f, c.b / 255.f, 0.8f };
         size_t drawn = 0;
+        bool any = false;
+        float minX = 0.f, maxX = 0.f, minY = 0.f;
         for (auto const& id : m.selected) {
             if (drawn++ >= MAX_SELECTION_DRAWN) break;
             auto it = m_byId.find(id);
@@ -2429,8 +2487,34 @@ void Session::drawSelections(float dt) {
                 ccp(rect.getMinX(), rect.getMinY()), ccp(rect.getMaxX(), rect.getMinY()),
                 ccp(rect.getMaxX(), rect.getMaxY()), ccp(rect.getMinX(), rect.getMaxY()),
             };
-            m.selDraw->drawPolygon(verts, 4, fill, line, border);
+            m.selDraw->drawPolygon(verts, 4, fill, line * 0.6f, border);
+            if (!any) { minX = rect.getMinX(); maxX = rect.getMaxX(); minY = rect.getMinY(); any = true; }
+            else {
+                minX = std::min(minX, rect.getMinX());
+                maxX = std::max(maxX, rect.getMaxX());
+                minY = std::min(minY, rect.getMinY());
+            }
         }
+        if (!any) {
+            if (m.selLabel) m.selLabel->setVisible(false);
+            continue;
+        }
+        if (!m.selLabel) {
+            m.selLabel = CCLabelBMFont::create("", "bigFont.fnt");
+            m.selLabel->setAnchorPoint(ccp(0.5f, 1.f));
+            m.selLabel->setAlignment(kCCTextAlignmentCenter);
+        }
+        if (m.selLabel->getParent() != ed->m_objectLayer) {
+            m.selLabel->removeFromParent();
+            ed->m_objectLayer->addChild(m.selLabel, 99999);
+        }
+        float inv = scale > 0.0001f ? 1.f / scale : 1.f;
+        m.selLabel->setString(fmt::format("En uso\n{}", m.username).c_str());
+        m.selLabel->setColor(c);
+        m.selLabel->setOpacity(230);
+        m.selLabel->setScale(0.28f * inv);
+        m.selLabel->setPosition(ccp((minX + maxX) * 0.5f, minY - 3.f * inv));
+        m.selLabel->setVisible(true);
     }
 }
 

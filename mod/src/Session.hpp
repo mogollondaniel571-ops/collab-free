@@ -46,6 +46,7 @@ struct Member {
     bool viewer = false;                        // solo puede mirar
     std::vector<std::string> selected;          // ids de lo que tiene seleccionado
     geode::Ref<cocos2d::CCDrawNode> selDraw;    // bordes de su selección
+    geode::Ref<cocos2d::CCLabelBMFont> selLabel; // "En uso" + su nombre, debajo de lo que usa
 };
 
 struct ChatMsg {
@@ -321,6 +322,9 @@ private:
 
     // selección
     std::string m_selSig;
+    // lo que tenías seleccionado en la vuelta anterior: al soltarlo se manda lo que cambiaste
+    std::unordered_set<GameObject*> m_prevSelected;
+    bool m_flushHeld = false; // al salir del editor se manda también lo que tenías seleccionado
     std::optional<std::vector<std::string>> m_selPending;
     bool m_selInFlight = false;
     float m_selTimer = 0.f;

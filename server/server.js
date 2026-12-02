@@ -90,7 +90,7 @@ function makeClient(accountID, username) {
 }
 
 // versión mínima del mod: con versiones mezcladas se multiplican y reaparecen los objetos
-const MIN_VERSION = "1.6.6";
+const MIN_VERSION = "1.7.0";
 function versionOk(v) {
     const p = String(v || "").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10));
     const m = MIN_VERSION.split(".").map((n) => parseInt(n, 10));
@@ -186,6 +186,17 @@ function isGhost(room, clientId, str) {
             && Math.abs(v.x - np.x) < NEAR && Math.abs(v.y - np.y) < NEAR) return true;
     }
     return false;
+}
+
+// Bloqueos: lo que alguien tiene seleccionado queda "en uso" y nadie más lo puede tocar.
+// El primero en seleccionarlo gana.
+function lockOwners(room) {
+    const owners = new Map(); // id de objeto -> id del cliente
+    for (const [cid, ids] of room.selects) {
+        if (!room.members.has(cid)) continue;
+        for (const id of ids) if (!owners.has(id)) owners.set(id, cid);
+    }
+    return owners;
 }
 
 function pushEvent(client, event) {
@@ -492,6 +503,8 @@ const routes = {
         const ops = [];
         const dups = [];
         const si = strIndex(room);
+        const owners = lockOwners(room);
+        let lockedSkips = 0;
         const incoming = (body.ops || []).filter((o) => o && o.t === "a").length;
         let allowedAdds = incoming ? takeTokens(client, incoming) : 0;
         let flood = 0;
@@ -501,6 +514,10 @@ const routes = {
         for (const op of body.ops || []) {
             const id = String(op.id || "");
             if (!id) continue;
+            if ((op.t === "m" || op.t === "d") && owners.has(id) && owners.get(id) !== client.id) {
+                lockedSkips++;
+                continue;
+            }
             if (op.t === "a" || op.t === "m") {
                 const str = String(op.s || "");
                 const old = room.objects.get(id);
@@ -550,6 +567,9 @@ const routes = {
                 log(`sala ${room.id}: ${client.username} agregó un lote de ${added} objetos de golpe`);
             }
         }
+        if (lockedSkips) {
+            log(`sala ${room.id}: ${lockedSkips} cambios de ${client.username} ignorados (objetos en uso por otra persona)`);
+        }
         if (flood) {
             authorStat(room, client.username).rechazados += flood;
             log(`sala ${room.id}: BLOQUEADOS ${flood} objetos nuevos de ${client.username} (demasiados seguidos, posible bug de su mod)`);
@@ -578,6 +598,10 @@ const routes = {
         const room = rooms.get(client.roomId);
         if (!room) return [400, { error: "No estás en una sala." }];
         broadcast(room, { type: "status", from: client.id, state }, client.id);
+        if (state !== "edit" && room.selects.has(client.id)) {
+            room.selects.delete(client.id);
+            broadcast(room, { type: "select", from: client.id, ids: [] }, client.id);
+        }
         return [200, { ok: true }];
     },
 
@@ -648,10 +672,22 @@ const routes = {
     "/room/select": (body, client) => {
         const room = rooms.get(client.roomId);
         if (!room) return [400, { error: "No estás en una sala." }];
-        const ids = (Array.isArray(body.ids) ? body.ids : []).slice(0, 400).map(String);
+        const wanted = (Array.isArray(body.ids) ? body.ids : []).slice(0, 400).map(String);
+        const owners = lockOwners(room);
+        const ids = [];
+        const denied = [];
+        let by = "";
+        for (const id of wanted) {
+            const o = owners.get(id);
+            if (o && o !== client.id) {
+                denied.push(id);
+                if (!by) by = clients.get(o)?.username || "";
+            } else ids.push(id);
+        }
         if (ids.length) room.selects.set(client.id, ids);
         else room.selects.delete(client.id);
         broadcast(room, { type: "select", from: client.id, ids }, client.id);
+        if (denied.length) pushEvent(client, { type: "denied", ids: denied, by });
         return [200, { ok: true }];
     },
 

@@ -1,3 +1,9 @@
+# v1.7.0
+- Nuevo sistema de "en uso": cuando alguien selecciona un bloque, queda bloqueado para los demás (se ve un borde fino y, debajo, "En uso" con su nombre). Nadie más lo puede seleccionar ni cambiar mientras tanto.
+- Los cambios de lo que tienes seleccionado ya no se mandan mientras lo mueves: se mandan todos juntos cuando lo sueltas (lo deseleccionas). Esto evita los objetos duplicados y que reaparezcan.
+- Ya no hay capa de color sobre lo que usa otra persona.
+- Los ajustes del nivel (colores, fondo, canción...) y los cursores siguen en tiempo real.
+
 # v1.6.6
 - Los objetos que el mod ya quitó pero el juego dejó en el nivel nunca se vuelven a mandar a la sala como "nuevos" (esto hacía que objetos borrados o movidos reaparecieran para todos).
 - El mod le dice su versión al servidor. El servidor no deja entrar a salas a quien tenga una versión más vieja que la v1.6.6, para que no se mezclen versiones.
